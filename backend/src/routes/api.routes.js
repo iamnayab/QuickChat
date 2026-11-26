@@ -1,134 +1,564 @@
 /**
  * API Routes Module
  * 
- * Centralized definition of all backend REST API paths and handlers.
- * Kept in this single file for complete clarity and easy future modifications.
+ * Multi-user Email & Password Authentication with EmailJS OTP Verification,
+ * User Search by Email, and 1-on-1 Direct Chat REST Endpoints.
  */
 
 const express = require("express");
 const router = express.Router();
 
-const { getRoomMessages, getDatabaseStatus, saveFcmToken } = require("../database/database");
-const { getRoomMembers } = require("../socket");
-const { sendPushNotification } = require("../services/fcmService");
-const { verifyRoomCredentials } = require("../utils/security");
+const {
+  saveUser,
+  getUserByEmail,
+  getUserById,
+  searchUsers,
+  saveOtp,
+  getOtp,
+  deleteOtp,
+  updateUserPassword,
+  updateUserProfile,
+  updateUserPasswordById,
+  updateUserEmail,
+  getUserConversations,
+  getDirectMessages,
+  getDatabaseStatus
+} = require("../database/database");
+
+const {
+  hashPassword,
+  verifyPassword,
+  generateToken,
+  verifyToken,
+  checkRateLimit
+} = require("../utils/security");
+
+const { sendOtpEmail } = require("../services/emailService");
 
 /**
- * All API endpoint paths defined in one single object
+ * Authentication Middleware
  */
-const API_PATHS = {
-  STATUS: "/status",
-  DB_STATUS: "/db-status",
-  FCM_REGISTER: "/fcm/register",
-  FCM_TEST: "/fcm/test"
-};
-
-// -------------------------------------------------------------
-// 1. Diagnostic Endpoints
-// -------------------------------------------------------------
-
-// GET /api/status - Server health & active socket connections
-router.get(API_PATHS.STATUS, (req, res) => {
-  const roomMembers = getRoomMembers();
-  res.json({
-    status: "ok",
-    connectedUsers: roomMembers.size,
-    roles: Array.from(roomMembers.keys()),
-    timestamp: Date.now()
-  });
-});
-
-// GET /api/db-status - Database (Supabase / PostgreSQL) connection & statistics
-router.get(API_PATHS.DB_STATUS, async (req, res) => {
-  const dbStatus = getDatabaseStatus();
-  const roomMembers = getRoomMembers();
-  let totalCount = 0;
-  try {
-    const msgs = await getRoomMessages("0202", 1000);
-    totalCount = msgs.length;
-  } catch (e) {
-    // Ignore db count errors in status report
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ ok: false, error: "Authentication required." });
   }
 
-  res.json({
-    activeDatabase: dbStatus.usePostgres ? "PostgreSQL (Supabase Cloud)" : "Local JSON File Fallback",
-    hasDatabaseUrlConfigured: dbStatus.hasDatabaseUrl,
-    usePostgres: dbStatus.usePostgres,
-    lastDbError: dbStatus.lastDbError || null,
-    totalMessagesInRoom0202: totalCount,
-    connectedRoles: Array.from(roomMembers.keys()),
-    timestamp: Date.now()
-  });
-});
+  const token = authHeader.split(" ")[1];
+  const decoded = verifyToken(token);
+  if (!decoded || !decoded.id) {
+    return res.status(401).json({ ok: false, error: "Invalid or expired session token." });
+  }
+
+  req.user = decoded;
+  next();
+}
 
 // -------------------------------------------------------------
-// 2. FCM Push Notification Endpoints
+// 1. Auth & OTP Endpoints
 // -------------------------------------------------------------
 
-// POST /api/fcm/register - Register device FCM token
-router.post(API_PATHS.FCM_REGISTER, async (req, res) => {
+/**
+ * POST /api/auth/send-signup-otp
+ * Step 1 of registration: validates info, generates OTP, sends email via EmailJS
+ */
+router.post("/auth/send-signup-otp", async (req, res) => {
   try {
-    const { roomId, roomPassword, role, token } = req.body || {};
-    const targetRoomId = String(roomId || "0202").trim();
-    const cleanRole = String(role || "").trim().toLowerCase();
+    const { email, password, name } = req.body || {};
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanName = String(name || "").trim();
+    const cleanPass = String(password || "").trim();
 
-    if (cleanRole !== "he" && cleanRole !== "she") {
-      return res.status(400).json({ ok: false, error: "Role must be 'he' or 'she'." });
-    }
-    if (!token || typeof token !== "string" || token.length < 10) {
-      return res.status(400).json({ ok: false, error: "Valid FCM registration token is required." });
+    if (!cleanEmail || !cleanEmail.includes("@") || !cleanEmail.includes(".")) {
+      return res.status(400).json({ ok: false, error: "Please enter a valid email address." });
     }
 
-    if (!verifyRoomCredentials(targetRoomId, roomPassword)) {
-      return res.status(401).json({ ok: false, error: "Invalid Room ID or Password. Access denied." });
+    if (!cleanPass || cleanPass.length < 6) {
+      return res.status(400).json({ ok: false, error: "Password must be at least 6 characters long." });
     }
 
-    await saveFcmToken(targetRoomId, cleanRole, token);
-    console.log(`✅ [FCM API] Registered token for ${cleanRole.toUpperCase()} in room "${targetRoomId}".`);
+    // Rate limit OTP requests by email
+    const rl = checkRateLimit(`otp:${cleanEmail}`, 3, 60000);
+    if (!rl.allowed) {
+      return res.status(429).json({ ok: false, error: `Too many attempts. Please wait ${rl.retryAfterSeconds}s.` });
+    }
+
+    // Check if user already exists
+    const existingUser = await getUserByEmail(cleanEmail);
+    if (existingUser && existingUser.isVerified) {
+      return res.status(400).json({ ok: false, error: "An account with this email already exists. Please sign in." });
+    }
+
+    // Generate 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
+
+    // Hash password before storing in pending registration
+    const passwordHash = hashPassword(cleanPass);
+    const tempData = {
+      name: cleanName || cleanEmail.split("@")[0],
+      passwordHash
+    };
+
+    await saveOtp(cleanEmail, otp, expiresAt, tempData);
+
+    // Send OTP using EmailJS
+    const emailResult = await sendOtpEmail({
+      email: cleanEmail,
+      name: tempData.name,
+      otp
+    });
 
     res.json({
       ok: true,
-      message: `Token registered for ${cleanRole === "he" ? "Harry" : "Elira"}.`,
-      role: cleanRole,
-      roomId: targetRoomId
+      message: "Verification code sent to your email. Please check your inbox or spam folder.",
+      email: cleanEmail,
+      // For instant local testing without EmailJS setup, return devOtp if simulated:
+      devOtp: emailResult.simulated ? otp : undefined
     });
   } catch (err) {
-    console.error("❌ /api/fcm/register error:", err.message);
-    res.status(500).json({ ok: false, error: "Server error registering device token." });
+    console.error("❌ /api/auth/send-signup-otp error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error sending verification code." });
   }
 });
 
-// POST /api/fcm/test - Test push notification endpoint
-router.post(API_PATHS.FCM_TEST, async (req, res) => {
+/**
+ * POST /api/auth/verify-otp
+ * Step 2 of registration: verifies OTP and activates account
+ */
+router.post("/auth/verify-otp", async (req, res) => {
   try {
-    const { roomId, roomPassword, role } = req.body || {};
-    const targetRoomId = String(roomId || "0202").trim();
-    const targetRole = String(role || "").trim().toLowerCase();
+    const { email, otp } = req.body || {};
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanOtp = String(otp || "").trim();
 
-    if (!verifyRoomCredentials(targetRoomId, roomPassword)) {
-      return res.status(401).json({ ok: false, error: "Access denied." });
+    if (!cleanEmail || !cleanOtp) {
+      return res.status(400).json({ ok: false, error: "Email and verification code are required." });
     }
 
-    const senderRole = targetRole === "he" ? "she" : "he";
-    const senderName = senderRole === "he" ? "Harry" : "Elira";
+    const record = await getOtp(cleanEmail);
+    if (!record) {
+      return res.status(400).json({ ok: false, error: "No verification code found. Please request a new code." });
+    }
 
-    const result = await sendPushNotification({
-      targetRole,
-      roomId: targetRoomId,
-      type: "message",
-      senderName,
-      senderRole,
-      title: `Test Message from ${senderName}`,
-      body: "Push notifications are working properly!"
+    if (Date.now() > record.expiresAt) {
+      await deleteOtp(cleanEmail);
+      return res.status(400).json({ ok: false, error: "Verification code has expired. Please request a new code." });
+    }
+
+    if (record.otp !== cleanOtp) {
+      return res.status(400).json({ ok: false, error: "Incorrect verification code. Please check and try again." });
+    }
+
+    const tempData = record.tempData || {};
+    const user = await saveUser({
+      email: cleanEmail,
+      passwordHash: tempData.passwordHash,
+      name: tempData.name || cleanEmail.split("@")[0],
+      isVerified: true
     });
 
-    res.json({ ok: result.ok, result });
+    await deleteOtp(cleanEmail);
+
+    const token = generateToken({
+      id: user.id,
+      email: user.email,
+      name: user.name
+    });
+
+    console.log(`🎉 [User Verified] Account activated for: ${user.email} (${user.name})`);
+
+    res.json({
+      ok: true,
+      message: "Account verified and created successfully!",
+      user,
+      token
+    });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    console.error("❌ /api/auth/verify-otp error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error verifying code." });
   }
 });
 
-module.exports = {
-  router,
-  API_PATHS
-};
+/**
+ * POST /api/auth/login
+ * Standard Email & Password Sign In
+ */
+router.post("/auth/login", async (req, res) => {
+  try {
+    const { email, password } = req.body || {};
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanPass = String(password || "").trim();
+
+    if (!cleanEmail || !cleanPass) {
+      return res.status(400).json({ ok: false, error: "Email and password are required." });
+    }
+
+    const user = await getUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(401).json({ ok: false, error: "No account found with this email. Please sign up." });
+    }
+
+    if (!user.isVerified) {
+      return res.status(403).json({ ok: false, error: "Email not verified. Please complete verification." });
+    }
+
+    const isValid = verifyPassword(cleanPass, user.passwordHash);
+    if (!isValid) {
+      return res.status(401).json({ ok: false, error: "Incorrect password. Please try again." });
+    }
+
+    const token = generateToken({
+      id: user.id,
+      email: user.email,
+      name: user.name
+    });
+
+    console.log(`🔑 [User Login] ${user.email} signed in successfully.`);
+
+    const safeUser = {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatar: user.avatar,
+      createdAt: user.createdAt,
+      lastSeen: user.lastSeen
+    };
+
+    res.json({
+      ok: true,
+      message: "Signed in successfully!",
+      user: safeUser,
+      token
+    });
+  } catch (err) {
+    console.error("❌ /api/auth/login error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error signing in." });
+  }
+});
+
+/**
+ * POST /api/auth/forgot-password-otp
+ * Step 1 of password reset: verifies user exists and sends OTP via EmailJS
+ */
+router.post("/auth/forgot-password-otp", async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    const cleanEmail = String(email || "").trim().toLowerCase();
+
+    if (!cleanEmail || !cleanEmail.includes("@") || !cleanEmail.includes(".")) {
+      return res.status(400).json({ ok: false, error: "Please enter a valid email address." });
+    }
+
+    // Rate limit OTP requests by email
+    const rl = checkRateLimit(`forgot:${cleanEmail}`, 3, 60000);
+    if (!rl.allowed) {
+      return res.status(429).json({ ok: false, error: `Too many attempts. Please wait ${rl.retryAfterSeconds}s.` });
+    }
+
+    const user = await getUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "No account found with this email address." });
+    }
+
+    // Generate 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
+
+    await saveOtp(cleanEmail, otp, expiresAt, {
+      type: "reset-password",
+      userId: user.id,
+      name: user.name
+    });
+
+    const emailResult = await sendOtpEmail({
+      email: cleanEmail,
+      name: user.name,
+      otp
+    });
+
+    res.json({
+      ok: true,
+      message: "Password reset code sent to your email. Please check your inbox.",
+      devOtp: emailResult.simulated ? otp : undefined
+    });
+  } catch (err) {
+    console.error("❌ /api/auth/forgot-password-otp error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error sending reset code." });
+  }
+});
+
+/**
+ * POST /api/auth/reset-password
+ * Step 2 of password reset: verifies OTP and updates password
+ */
+router.post("/auth/reset-password", async (req, res) => {
+  try {
+    const { email, otp, newPassword } = req.body || {};
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanOtp = String(otp || "").trim();
+    const cleanPass = String(newPassword || "").trim();
+
+    if (!cleanEmail || !cleanOtp || !cleanPass) {
+      return res.status(400).json({ ok: false, error: "Email, reset code, and new password are required." });
+    }
+
+    if (cleanPass.length < 6) {
+      return res.status(400).json({ ok: false, error: "New password must be at least 6 characters long." });
+    }
+
+    const record = await getOtp(cleanEmail);
+    if (!record) {
+      return res.status(400).json({ ok: false, error: "No reset request found or code expired. Please request a new code." });
+    }
+
+    if (Date.now() > record.expiresAt) {
+      await deleteOtp(cleanEmail);
+      return res.status(400).json({ ok: false, error: "Reset code has expired. Please request a new code." });
+    }
+
+    if (record.otp !== cleanOtp) {
+      return res.status(400).json({ ok: false, error: "Incorrect reset code. Please check and try again." });
+    }
+
+    const user = await getUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "User account not found." });
+    }
+
+    const newHash = hashPassword(cleanPass);
+    await updateUserPassword(cleanEmail, newHash);
+    await deleteOtp(cleanEmail);
+
+    const token = generateToken({
+      id: user.id,
+      email: user.email,
+      name: user.name
+    });
+
+    console.log(`🔐 [Password Reset] Password updated successfully for: ${cleanEmail}`);
+
+    res.json({
+      ok: true,
+      message: "Password reset successfully! You are now signed in.",
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name
+      },
+      token
+    });
+  } catch (err) {
+    console.error("❌ /api/auth/reset-password error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error resetting password." });
+  }
+});
+
+/**
+ * GET /api/auth/me
+ * Profile of current logged-in user
+ */
+router.get("/auth/me", requireAuth, async (req, res) => {
+  try {
+    const user = await getUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "User not found." });
+    }
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: "Server error retrieving profile." });
+  }
+});
+
+// -------------------------------------------------------------
+// 2. User Search Endpoints
+// -------------------------------------------------------------
+
+/**
+ * GET /api/users/search?q=example@gmail.com
+ * Search users by email or name to start a new chat
+ */
+router.get("/users/search", requireAuth, async (req, res) => {
+  try {
+    const q = String(req.query.q || "").trim();
+    if (!q) {
+      return res.json({ ok: true, users: [] });
+    }
+
+    const users = await searchUsers(q, req.user.id);
+    res.json({ ok: true, users });
+  } catch (err) {
+    console.error("❌ /api/users/search error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error searching users." });
+  }
+});
+
+/**
+ * PUT /api/users/profile
+ * Update user display name and/or original quality profile picture (avatar)
+ */
+router.put("/users/profile", requireAuth, async (req, res) => {
+  try {
+    const { name, avatar } = req.body || {};
+    const userId = req.user.id;
+
+    const updatedUser = await updateUserProfile(userId, { name, avatar });
+    if (!updatedUser) {
+      return res.status(404).json({ ok: false, error: "User not found." });
+    }
+
+    res.json({
+      ok: true,
+      message: "Profile updated successfully!",
+      user: updatedUser
+    });
+  } catch (err) {
+    console.error("❌ PUT /api/users/profile error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error updating profile." });
+  }
+});
+
+/**
+ * PUT /api/users/password
+ * Update user password (requires current password verification)
+ */
+router.put("/users/password", requireAuth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    const userId = req.user.id;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ ok: false, error: "Current password and new password are required." });
+    }
+
+    if (String(newPassword).trim().length < 6) {
+      return res.status(400).json({ ok: false, error: "New password must be at least 6 characters long." });
+    }
+
+    const user = await getUserByEmail(req.user.email);
+    if (!user) {
+      return res.status(404).json({ ok: false, error: "User not found." });
+    }
+
+    const isValid = verifyPassword(String(currentPassword).trim(), user.passwordHash);
+    if (!isValid) {
+      return res.status(401).json({ ok: false, error: "Current password is incorrect." });
+    }
+
+    const newHash = hashPassword(String(newPassword).trim());
+    await updateUserPasswordById(userId, newHash);
+
+    res.json({ ok: true, message: "Password updated successfully!" });
+  } catch (err) {
+    console.error("❌ PUT /api/users/password error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error updating password." });
+  }
+});
+
+/**
+ * PUT /api/users/email
+ * Update user email address
+ */
+router.put("/users/email", requireAuth, async (req, res) => {
+  try {
+    const { newEmail } = req.body || {};
+    const cleanEmail = String(newEmail || "").trim().toLowerCase();
+
+    if (!cleanEmail || !cleanEmail.includes("@") || !cleanEmail.includes(".")) {
+      return res.status(400).json({ ok: false, error: "Please provide a valid email address." });
+    }
+
+    const result = await updateUserEmail(req.user.id, cleanEmail);
+    if (!result.ok) {
+      return res.status(400).json({ ok: false, error: result.error });
+    }
+
+    const newToken = generateToken({
+      id: result.user.id,
+      email: result.user.email,
+      name: result.user.name
+    });
+
+    res.json({
+      ok: true,
+      message: "Email updated successfully!",
+      user: result.user,
+      token: newToken
+    });
+  } catch (err) {
+    console.error("❌ PUT /api/users/email error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error updating email." });
+  }
+});
+
+/**
+ * GET /api/users/:id
+ * Get user public profile (to view partner's full profile & avatar)
+ */
+router.get("/users/:id", requireAuth, async (req, res) => {
+  try {
+    const targetUser = await getUserById(req.params.id);
+    if (!targetUser) {
+      return res.status(404).json({ ok: false, error: "User not found." });
+    }
+    res.json({ ok: true, user: targetUser });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: "Server error fetching user details." });
+  }
+});
+
+// -------------------------------------------------------------
+// 3. Conversations & Messages Endpoints
+// -------------------------------------------------------------
+
+/**
+ * GET /api/conversations
+ * Retrieve all recent chats / conversations for the logged in user
+ */
+router.get("/conversations", requireAuth, async (req, res) => {
+  try {
+    const conversations = await getUserConversations(req.user.id);
+    res.json({ ok: true, conversations });
+  } catch (err) {
+    console.error("❌ /api/conversations error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error retrieving conversations." });
+  }
+});
+
+/**
+ * GET /api/conversations/:id/messages
+ * Retrieve messages for a specific conversation
+ */
+router.get("/conversations/:id/messages", requireAuth, async (req, res) => {
+  try {
+    const convId = req.params.id;
+    // Security check: ensure current user is part of this conversation
+    if (!convId.includes(req.user.id)) {
+      return res.status(403).json({ ok: false, error: "Unauthorized access to this conversation." });
+    }
+
+    const limit = Math.min(Number(req.query.limit) || 200, 500);
+    const messages = await getDirectMessages(convId, limit);
+    res.json({ ok: true, messages });
+  } catch (err) {
+    console.error("❌ /api/conversations/:id/messages error:", err.message);
+    res.status(500).json({ ok: false, error: "Server error retrieving messages." });
+  }
+});
+
+// -------------------------------------------------------------
+// 4. System Status
+// -------------------------------------------------------------
+
+router.get("/status", (req, res) => {
+  const dbStatus = getDatabaseStatus();
+  res.json({
+    status: "ok",
+    appName: "QuickChat Multi-User",
+    database: dbStatus.usePostgres ? "PostgreSQL" : "Local JSON",
+    emailService: "EmailJS",
+    timestamp: Date.now()
+  });
+});
+
+module.exports = { router };

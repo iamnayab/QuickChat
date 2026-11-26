@@ -4,7 +4,7 @@
     <div class="call-incoming-card">
       <div class="call-pulse-avatar">
         <div class="call-avatar-circle">
-          {{ activeCall?.partnerRole === 'he' ? '💙' : '❤️' }}
+          {{ (activeCall?.partnerName || 'U').charAt(0).toUpperCase() }}
         </div>
       </div>
 
@@ -96,7 +96,7 @@
         @if (activeCall.status === 'calling') {
           <div class="video-calling-placeholder">
             <div class="video-calling-avatar pulse-anim">
-              {{ activeCall.partnerRole === 'he' ? '💙' : '❤️' }}
+              {{ (activeCall.partnerName || 'U').charAt(0).toUpperCase() }}
             </div>
             <div class="video-calling-status">Calling {{ activeCall.partnerName }}…</div>
             <div class="video-calling-sub">Ringing partner device</div>
@@ -115,7 +115,7 @@
         <!-- Audio Call Visualizer Stage -->
         <div class="audio-call-stage">
           <div class="audio-caller-avatar">
-            {{ activeCall.partnerRole === 'he' ? '💙' : '❤️' }}
+            {{ (activeCall.partnerName || 'U').charAt(0).toUpperCase() }}
           </div>
           <div class="audio-wave-wrap">
             <span class="wave-bar"></span>

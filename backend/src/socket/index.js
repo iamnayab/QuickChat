@@ -1,40 +1,35 @@
 /**
- * Socket.IO Realtime Chat & WebRTC/Ephemeral Relay Controller
- * 
- * Separate module dedicated purely to Socket.IO communication.
+ * Socket.IO Realtime Multi-User 1-on-1 Chat & WebRTC Calling Controller
  */
 
 const { Server } = require("socket.io");
 const crypto = require("crypto");
-const { checkRateLimit, verifyRoomCredentials, EXPECTED_ROOM_HASH } = require("../utils/security");
+const { checkRateLimit, verifyToken } = require("../utils/security");
 const {
-  saveEncryptedMessage,
-  saveAttachment,
-  editEncryptedMessage,
-  getRoomMessages,
-  markMessagesAsSeen,
-  saveUserLastSeen,
-  getAllUserStatus,
-  clearRoomMessages,
-  deleteMessages,
-  saveFcmToken,
-  saveUserSettings,
-  getUserSettings
+  saveDirectMessage,
+  getDirectMessages,
+  markConversationSeen,
+  updateUserLastSeen,
+  deleteDirectMessages,
+  clearDirectConversation,
+  editDirectMessage,
+  getUserById,
+  getUserSettings,
+  saveUserSettings
 } = require("../database/database");
-const { sendPushNotification } = require("../services/fcmService");
-const { initAttachmentRelay, clearRoomAttachments } = require("./attachmentRelay");
 
-const uuidv4 = () => crypto.randomUUID();
+const { initAttachmentRelay, clearConversationAttachments } = require("./attachmentRelay");
 
-// Active Members in Room: Map<role, socketId>
-const roomMembers = new Map(); // 'he' -> socketId, 'she' -> socketId
-const disconnectTimers = new Map(); // 'he' -> timer, 'she' -> timer (prevents mobile blip flickering)
+// Active Online Users: Map<userId, socketId>
+const onlineUsers = new Map();
+// Socket to User ID lookup: Map<socketId, userId>
+const socketToUser = new Map();
 
 let ioInstance = null;
 
 function setupSocketIO(httpServer) {
   const io = new Server(httpServer, {
-    maxHttpBufferSize: 50 * 1024 * 1024, // 50 MB buffer for real-time encrypted streaming
+    maxHttpBufferSize: 50 * 1024 * 1024, // 50 MB buffer for real-time uncompressed image streaming
     cors: {
       origin: "*",
       methods: ["GET", "POST"]
@@ -44,530 +39,492 @@ function setupSocketIO(httpServer) {
   ioInstance = io;
 
   io.on("connection", (socket) => {
-    // Register ephemeral attachment & picture relay (RAM only, zero DB writes)
-    initAttachmentRelay(io, socket, roomMembers);
+    // Register attachment & picture relay
+    initAttachmentRelay(io, socket, onlineUsers);
 
     /**
-     * Room Join: Verifies hashed credentials and Role ('he' or 'she')
+     * Authenticate Socket on Connection
      */
-    socket.on("join-room", async ({ roomId, role } = {}, reply = () => {}) => {
+    socket.on("authenticate", async (payload = {}, reply = () => {}) => {
       try {
-        const targetRoomId = String(roomId || "0202").trim();
+        const { token, userId } = payload;
+        let authUser = null;
 
-        if (!verifyRoomCredentials(targetRoomId)) {
-          return reply({ ok: false, error: "Access Denied" });
+        if (token) {
+          authUser = verifyToken(token);
         }
 
-        if (role !== "he" && role !== "she") {
-          return reply({ ok: false, error: "Please select whether you are 'He' or 'She'." });
+        const effectiveUserId = (authUser && authUser.id) || userId;
+        if (!effectiveUserId) {
+          return reply({ ok: false, error: "Authentication failed. Invalid user." });
         }
 
-        // Cancel any pending disconnect grace timer if role reconnects
-        if (disconnectTimers.has(role)) {
-          clearTimeout(disconnectTimers.get(role));
-          disconnectTimers.delete(role);
+        const user = await getUserById(effectiveUserId);
+        if (!user) {
+          return reply({ ok: false, error: "User not found in database." });
         }
 
-        // Seamless Reconnect: If this role was already active on an older socket, replace it
-        const existingSocketId = roomMembers.get(role);
-        if (existingSocketId && existingSocketId !== socket.id) {
-          const oldSocket = io.sockets.sockets.get(existingSocketId);
-          if (oldSocket) {
-            console.log(`🔄 [Socket] ${role.toUpperCase()} reconnected. Replacing previous socket.`);
-            oldSocket.leave(targetRoomId);
-            oldSocket.disconnect(true);
-          }
-        }
+        // Store user context on socket
+        socket.data.userId = user.id;
+        socket.data.email = user.email;
+        socket.data.name = user.name;
 
-        roomMembers.set(role, socket.id);
-        socket.data.roomId = targetRoomId;
-        socket.data.role = role;
-        socket.join(targetRoomId);
+        // Register online presence
+        onlineUsers.set(user.id, socket.id);
+        socketToUser.set(socket.id, user.id);
 
         const now = Date.now();
-        const partnerRole = role === "he" ? "she" : "he";
-        const partnerOnline = Boolean(roomMembers.get(partnerRole));
+        await updateUserLastSeen(user.id, now);
 
-        // Run independent DB queries in parallel for ultra-fast instant room entry
-        const [userStatuses, seenResult, history, userSettings] = await Promise.all([
-          saveUserLastSeen(targetRoomId, role, now).then(() => getAllUserStatus(targetRoomId)),
-          markMessagesAsSeen(targetRoomId, role),
-          getRoomMessages(targetRoomId, 1000),
-          getUserSettings(targetRoomId, role)
-        ]);
-        const seenAt = (seenResult && seenResult.seenAt) || now;
+        console.log(`🟢 [Socket Online] ${user.name} (${user.email}) connected. Total online: ${onlineUsers.size}`);
 
-        console.log(`🟢 [Socket] ${role === "he" ? "Harry" : "Elira"} joined room ${targetRoomId}. Active: ${roomMembers.size}/2`);
-
-        if (partnerOnline) {
-          socket.to(targetRoomId).emit("messages-seen", { seenBy: role, at: seenAt });
-        }
-
-        // Notify partner presence badge in header
-        socket.to(targetRoomId).emit("user-status", { role, isOnline: true, lastSeen: now });
-        io.to(targetRoomId).emit("room-count", roomMembers.size);
+        // Broadcast presence to all connected sockets
+        io.emit("user-presence", {
+          userId: user.id,
+          isOnline: true,
+          lastSeen: now
+        });
 
         reply({
           ok: true,
-          count: roomMembers.size,
-          partnerOnline,
-          partnerLastSeen: userStatuses[partnerRole],
-          myLastSeen: userStatuses[role],
-          history,
-          userSettings: userSettings || { soundEnabled: true, notificationsEnabled: true }
+          user,
+          onlineUsers: Array.from(onlineUsers.keys())
         });
       } catch (err) {
-        console.error("❌ join-room handler error:", err.message);
-        reply({ ok: false, error: "Server error joining room." });
+        console.error("❌ socket authenticate error:", err.message);
+        reply({ ok: false, error: "Internal error during socket authentication." });
       }
     });
 
     /**
-     * Encrypted Chat Relay & Permanent Database Persistence
+     * Join 1-on-1 Conversation Room
      */
-    socket.on("chat-message", async (payload, reply = () => {}) => {
-      const role = socket.data.role || (payload && payload.senderRole);
-      const roomId = socket.data.roomId || (payload && payload.roomId) || "0202";
-
-      if (role && !socket.data.role) {
-        socket.data.role = role;
-        roomMembers.set(role, socket.id);
-      }
-      if (roomId && (!socket.data.roomId || !socket.rooms.has(roomId))) {
-        socket.data.roomId = roomId;
-        socket.join(roomId);
-      }
-
-      if (!role || !payload || typeof payload.iv !== "string" || typeof payload.ciphertext !== "string") {
-        console.warn("⚠️ [Socket Message Rejected] Missing role or payload strings:", { role, roomId });
-        if (typeof reply === "function") reply({ ok: false, error: "Invalid message payload or role not set." });
-        return;
-      }
-      if (payload.iv.length > 100 || payload.ciphertext.length > 12_000) {
-        if (typeof reply === "function") reply({ ok: false, error: "Payload exceeds size limits." });
-        return;
-      }
-
-      const sentAt = Number(payload.sentAt) || Date.now();
-      const messageId = payload.id || uuidv4();
-
-      console.log(`📨 [Socket Message] Received from ${role} in room "${roomId}". Saving...`);
-
-      // Persist encrypted payload permanently
-      await saveEncryptedMessage({
-        id: messageId,
-        roomId,
-        iv: payload.iv,
-        ciphertext: payload.ciphertext,
-        senderRole: role,
-        sentAt,
-        seen: false
-      });
-
-      // Update user's active timestamp in database
-      saveUserLastSeen(roomId, role, sentAt);
-
-      // Relay to partner
-      socket.to(roomId).emit("chat-message", {
-        id: messageId,
-        iv: payload.iv,
-        ciphertext: payload.ciphertext,
-        senderRole: role,
-        sentAt,
-        seen: false
-      });
-
-      // Send high-priority FCM push notification to partner phone
-      const partnerRole = role === "he" ? "she" : "he";
-      const senderName = role === "he" ? "Harry" : "Elira";
-      sendPushNotification({
-        targetRole: partnerRole,
-        roomId,
-        type: "message",
-        senderName,
-        senderRole: role,
-        title: `New message from ${senderName}`,
-        body: "Tap to open QuickChat"
-      }).catch(err => console.warn("Background FCM message push error:", err.message));
-
-      if (typeof reply === "function") {
-        reply({ ok: true, id: messageId, sentAt });
-      }
-    });
-
-    /**
-     * Direct Image Message Relay & Permanent Supabase Storage (WhatsApp Style with Caption)
-     */
-    socket.on("chat-image", async (payload, reply = () => {}) => {
-      const role = socket.data.role || (payload && payload.senderRole);
-      const roomId = String(socket.data.roomId || (payload && payload.roomId) || "0202").trim();
-
-      if (role && !socket.data.role) {
-        socket.data.role = role;
-        roomMembers.set(role, socket.id);
-      }
-      if (roomId && (!socket.data.roomId || !socket.rooms.has(roomId))) {
-        socket.data.roomId = roomId;
-        socket.join(roomId);
-      }
-
-      if (!role || !payload || !payload.data) {
-        if (typeof reply === "function") reply({ ok: false, error: "Invalid image payload." });
-        return;
-      }
-
-      const sentAt = Number(payload.sentAt) || Date.now();
-      const messageId = payload.id || `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const caption = typeof payload.caption === "string" ? payload.caption.trim().slice(0, 1000) : "";
-
-      console.log(`🖼️ [Socket Image] Received from ${role} in room "${roomId}" (Caption: "${caption}"). Saving...`);
-
-      // Persist permanently in Supabase Database (attachments + messages table)
-      await saveAttachment({
-        id: messageId,
-        roomId,
-        senderRole: role,
-        fileName: payload.fileName || "image.jpg",
-        fileType: payload.fileType || "image/jpeg",
-        fileSize: payload.fileSize || 0,
-        totalChunks: 1,
-        isImage: true,
-        iv: "",
-        data: payload.data, // Clean base64 Data URL
-        caption,
-        createdAt: sentAt
-      });
-
-      // Update user active timestamp
-      saveUserLastSeen(roomId, role, sentAt);
-
-      const imagePayload = {
-        id: messageId,
-        roomId,
-        senderRole: role,
-        fileName: payload.fileName || "image.jpg",
-        fileType: payload.fileType || "image/jpeg",
-        fileSize: payload.fileSize || 0,
-        isImage: true,
-        data: payload.data,
-        caption,
-        sentAt,
-        seen: false
-      };
-
-      // 1. Relay to partner in the room
-      socket.to(roomId).emit("chat-image", imagePayload);
-
-      // 2. Also emit directly to partner socket if available
-      const partnerRole = role === "he" ? "she" : "he";
-      const partnerSocketId = roomMembers.get(partnerRole);
-      if (partnerSocketId && partnerSocketId !== socket.id) {
-        io.to(partnerSocketId).emit("chat-image", imagePayload);
-      }
-
-      // FCM push notification to partner
-      const senderName = role === "he" ? "Harry" : "Elira";
-      sendPushNotification({
-        targetRole: partnerRole,
-        roomId,
-        type: "message",
-        senderName,
-        senderRole: role,
-        title: `📷 Photo from ${senderName}`,
-        body: caption ? `${senderName}: ${caption}` : "Tap to view photo"
-      }).catch(err => console.warn("Background FCM image push error:", err.message));
-
-      if (typeof reply === "function") {
-        reply({ ok: true, id: messageId, sentAt, caption });
-      }
-    });
-
-    /**
-     * Edit Encrypted Message
-     */
-    socket.on("edit-message", async (payload, reply = () => {}) => {
-      const role = socket.data.role || (payload && payload.senderRole);
-      const roomId = socket.data.roomId || (payload && payload.roomId) || "0202";
-
-      if (!role || !payload || !payload.id || typeof payload.iv !== "string" || typeof payload.ciphertext !== "string") {
-        if (typeof reply === "function") reply({ ok: false, error: "Invalid edit payload." });
-        return;
-      }
-
-      const editedAt = Number(payload.editedAt) || Date.now();
-
-      await editEncryptedMessage({
-        id: payload.id,
-        roomId,
-        iv: payload.iv,
-        ciphertext: payload.ciphertext,
-        senderRole: role,
-        editedAt
-      });
-
-      // Relay edited message to partner
-      socket.to(roomId).emit("message-edited", {
-        id: payload.id,
-        iv: payload.iv,
-        ciphertext: payload.ciphertext,
-        senderRole: role,
-        editedAt
-      });
-
-      const partnerRole = role === "he" ? "she" : "he";
-      const partnerSocketId = roomMembers.get(partnerRole);
-      if (partnerSocketId && partnerSocketId !== socket.id) {
-        io.to(partnerSocketId).emit("message-edited", {
-          id: payload.id,
-          iv: payload.iv,
-          ciphertext: payload.ciphertext,
-          senderRole: role,
-          editedAt
-        });
-      }
-
-      console.log(`✏️ [Socket] Message ${payload.id} edited by ${role} in room ${roomId}.`);
-
-      if (typeof reply === "function") {
-        reply({ ok: true, id: payload.id, editedAt });
-      }
-    });
-
-    /**
-     * WebRTC Audio & Video Calling Signaling
-     */
-    socket.on("webrtc:call-user", ({ toRole, offer, isVideo, callId } = {}) => {
-      const fromRole = socket.data.role;
-      const roomId = socket.data.roomId;
-      if (!fromRole || !roomId) return;
-
-      const targetRole = toRole || (fromRole === "he" ? "she" : "he");
-      const targetSocketId = roomMembers.get(targetRole);
-
-      if (targetSocketId) {
-        console.log(`📞 [WebRTC] Call offer from ${fromRole.toUpperCase()} to ${targetRole.toUpperCase()} (Video: ${Boolean(isVideo)})`);
-        io.to(targetSocketId).emit("webrtc:incoming-call", {
-          fromRole,
-          fromName: fromRole === "he" ? "Harry" : "Elira",
-          offer,
-          isVideo: Boolean(isVideo),
-          callId: callId || uuidv4()
-        });
-      } else {
-        console.log(`📞 [WebRTC] Call failed: ${targetRole.toUpperCase()} is offline.`);
-        socket.emit("webrtc:call-failed", { reason: "partner_offline" });
-      }
-    });
-
-    socket.on("webrtc:answer-call", ({ toRole, answer, callId } = {}) => {
-      const fromRole = socket.data.role;
-      const targetRole = toRole || (fromRole === "he" ? "she" : "he");
-      const targetSocketId = roomMembers.get(targetRole);
-
-      if (targetSocketId) {
-        console.log(`📞 [WebRTC] Call answer from ${fromRole.toUpperCase()} to ${targetRole.toUpperCase()}`);
-        io.to(targetSocketId).emit("webrtc:call-answered", {
-          fromRole,
-          answer,
-          callId
-        });
-      }
-    });
-
-    socket.on("webrtc:ice-candidate", ({ toRole, candidate } = {}) => {
-      const fromRole = socket.data.role;
-      const targetRole = toRole || (fromRole === "he" ? "she" : "he");
-      const targetSocketId = roomMembers.get(targetRole);
-
-      if (targetSocketId && candidate) {
-        io.to(targetSocketId).emit("webrtc:ice-candidate", {
-          fromRole,
-          candidate
-        });
-      }
-    });
-
-    socket.on("webrtc:end-call", ({ toRole, reason } = {}) => {
-      const fromRole = socket.data.role;
-      const targetRole = toRole || (fromRole === "he" ? "she" : "he");
-      const targetSocketId = roomMembers.get(targetRole);
-
-      if (targetSocketId) {
-        console.log(`📞 [WebRTC] Call ended by ${fromRole.toUpperCase()} (${reason || "hangup"})`);
-        io.to(targetSocketId).emit("webrtc:call-ended", {
-          fromRole,
-          reason: reason || "hangup"
-        });
-      }
-    });
-
-    socket.on("webrtc:reject-call", ({ toRole } = {}) => {
-      const fromRole = socket.data.role;
-      const targetRole = toRole || (fromRole === "he" ? "she" : "he");
-      const targetSocketId = roomMembers.get(targetRole);
-
-      if (targetSocketId) {
-        console.log(`📞 [WebRTC] Call rejected by ${fromRole.toUpperCase()}`);
-        io.to(targetSocketId).emit("webrtc:call-rejected", {
-          fromRole
-        });
-      }
-    });
-
-    /**
-     * Register FCM Token via Socket
-     */
-    socket.on("register-fcm", async ({ token } = {}, reply = () => {}) => {
-      const role = socket.data.role;
-      const roomId = socket.data.roomId || "0202";
-      if (!role || !token) {
-        if (typeof reply === "function") reply({ ok: false, error: "Role and token required." });
-        return;
-      }
-      await saveFcmToken(roomId, role, token);
-      if (typeof reply === "function") reply({ ok: true });
-    });
-
-    /**
-     * Android Companion App Live Alert Listener
-     */
-    socket.on("listen-alerts", async ({ roomId, role, password } = {}, reply = () => {}) => {
+    socket.on("join-conversation", async (payload = {}, reply = () => {}) => {
       try {
-        const targetRoomId = String(roomId || "0202").trim();
-        const targetRole = String(role || "he").trim().toLowerCase();
+        const { conversationId, partnerId } = payload;
+        const currentUserId = socket.data.userId;
 
-        if (!verifyRoomCredentials(targetRoomId, password)) {
-          if (typeof reply === "function") reply({ ok: false, error: "Access Denied" });
-          return;
+        if (!currentUserId) {
+          return reply({ ok: false, error: "Please authenticate socket first." });
         }
 
-        socket.join(targetRoomId);
-        socket.data.companionRole = targetRole;
-        socket.data.roomId = targetRoomId;
-        console.log(`📱 [Companion App] Listening for live alerts in room "${targetRoomId}" (Role: ${targetRole.toUpperCase()})`);
-        if (typeof reply === "function") reply({ ok: true, message: `Connected to live alerts for ${targetRole}.` });
+        if (!conversationId) {
+          return reply({ ok: false, error: "Conversation ID required." });
+        }
+
+        socket.data.conversationId = conversationId;
+        socket.join(conversationId);
+
+        // Mark all messages as seen in this conversation
+        const seenResult = await markConversationSeen(conversationId, currentUserId);
+        const now = Date.now();
+
+        // Notify partner that messages have been seen
+        socket.to(conversationId).emit("messages-seen", {
+          conversationId,
+          seenBy: currentUserId,
+          seenAt: (seenResult && seenResult.seenAt) || now
+        });
+
+        // Load conversation message history
+        const messages = await getDirectMessages(conversationId, 200);
+        const partnerOnline = partnerId ? onlineUsers.has(partnerId) : false;
+
+        console.log(`💬 [Socket] ${socket.data.name} joined conversation ${conversationId}. Partner online: ${partnerOnline}`);
+
+        reply({
+          ok: true,
+          conversationId,
+          partnerOnline,
+          messages
+        });
       } catch (err) {
-        if (typeof reply === "function") reply({ ok: false, error: err.message });
+        console.error("❌ join-conversation error:", err.message);
+        reply({ ok: false, error: "Failed to join conversation." });
       }
     });
 
+    /**
+     * Send Real-Time Text Message (1-on-1)
+     */
+    socket.on("chat-message", async (payload, reply = () => {}) => {
+      try {
+        const senderId = socket.data.userId;
+        const senderEmail = socket.data.email || "";
+        const senderName = socket.data.name || senderEmail.split("@")[0];
+
+        if (!senderId) {
+          return reply({ ok: false, error: "Unauthorized socket." });
+        }
+
+        const rl = checkRateLimit(`chat:${senderId}`, 20, 5000);
+        if (!rl.allowed) {
+          return reply({ ok: false, error: `Sending too fast. Please wait ${rl.retryAfterSeconds}s.` });
+        }
+
+        const { conversationId, receiverId, text, replyTo, id, sentAt } = payload || {};
+        const cleanText = typeof text === "string" ? text.trim() : "";
+
+        if (!conversationId || !cleanText) {
+          return reply({ ok: false, error: "Message text and conversation ID required." });
+        }
+
+        const messageId = id || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const messageTime = Number(sentAt) || Date.now();
+
+        // 1. Save permanently to database
+        await saveDirectMessage({
+          id: messageId,
+          conversationId,
+          senderId,
+          senderEmail,
+          text: cleanText,
+          replyTo,
+          isAttachment: false,
+          createdAt: messageTime
+        });
+
+        const msgObj = {
+          id: messageId,
+          conversationId,
+          senderId,
+          senderEmail,
+          senderName,
+          text: cleanText,
+          replyTo,
+          isAttachment: false,
+          sentAt: messageTime,
+          seen: false
+        };
+
+        // 2. Broadcast to conversation room
+        socket.to(conversationId).emit("chat-message", msgObj);
+
+        // 3. If receiver is online outside this active tab, push notification / update conversation list
+        if (receiverId) {
+          const receiverSocketId = onlineUsers.get(receiverId);
+          if (receiverSocketId && receiverSocketId !== socket.id) {
+            io.to(receiverSocketId).emit("conversation-updated", {
+              conversationId,
+              lastMessage: {
+                id: messageId,
+                text: cleanText,
+                senderId,
+                sentAt: messageTime,
+                seen: false
+              },
+              unreadDelta: 1
+            });
+          }
+        }
+
+        reply({ ok: true, id: messageId, sentAt: messageTime });
+      } catch (err) {
+        console.error("❌ chat-message error:", err.message);
+        reply({ ok: false, error: "Failed to send message." });
+      }
+    });
 
     /**
-     * Realtime Typing Indicator Relay
+     * Send Real-Time Picture / Image (100% Original Lossless Quality)
      */
-    socket.on("typing", ({ isTyping } = {}) => {
-      const role = socket.data.role;
-      const roomId = socket.data.roomId;
-      if (!role || !roomId) return;
-      socket.to(roomId).emit("typing", {
-        role,
-        isTyping: Boolean(isTyping)
+    socket.on("chat-image", async (payload, reply = () => {}) => {
+      try {
+        const senderId = socket.data.userId;
+        const senderEmail = socket.data.email || "";
+        const senderName = socket.data.name || senderEmail.split("@")[0];
+
+        if (!senderId || !payload || !payload.data) {
+          return reply({ ok: false, error: "Invalid image payload or unauthorized." });
+        }
+
+        const { conversationId, receiverId, fileName, fileType, fileSize, data, caption, id, sentAt } = payload;
+        const messageId = id || `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const messageTime = Number(sentAt) || Date.now();
+        const cleanCaption = typeof caption === "string" ? caption.trim() : "";
+
+        console.log(`🖼️ [Socket Image] Received image "${fileName}" (${fileSize} bytes) from ${senderName} in ${conversationId}`);
+
+        // Save permanently in database
+        await saveDirectMessage({
+          id: messageId,
+          conversationId,
+          senderId,
+          senderEmail,
+          text: cleanCaption,
+          isAttachment: true,
+          attachment: {
+            fileName: fileName || "image.jpg",
+            fileType: fileType || "image/jpeg",
+            fileSize: fileSize || 0,
+            isImage: true,
+            data,
+            caption: cleanCaption
+          },
+          createdAt: messageTime
+        });
+
+        const imageMsgObj = {
+          id: messageId,
+          conversationId,
+          senderId,
+          senderEmail,
+          senderName,
+          text: cleanCaption || undefined,
+          isAttachment: true,
+          attachment: {
+            id: messageId,
+            fileName: fileName || "image.jpg",
+            fileType: fileType || "image/jpeg",
+            fileSize: fileSize || 0,
+            isImage: true,
+            data,
+            caption: cleanCaption
+          },
+          sentAt: messageTime,
+          seen: false
+        };
+
+        // Broadcast to conversation room
+        socket.to(conversationId).emit("chat-image", imageMsgObj);
+
+        // Notify receiver
+        if (receiverId) {
+          const receiverSocketId = onlineUsers.get(receiverId);
+          if (receiverSocketId && receiverSocketId !== socket.id) {
+            io.to(receiverSocketId).emit("conversation-updated", {
+              conversationId,
+              lastMessage: {
+                id: messageId,
+                text: "📷 Photo",
+                senderId,
+                sentAt: messageTime,
+                seen: false
+              },
+              unreadDelta: 1
+            });
+          }
+        }
+
+        reply({ ok: true, id: messageId, sentAt: messageTime });
+      } catch (err) {
+        console.error("❌ chat-image error:", err.message);
+        reply({ ok: false, error: "Failed to send image." });
+      }
+    });
+
+    /**
+     * Mark Messages as Seen
+     */
+    socket.on("mark-seen", async (payload = {}) => {
+      const { conversationId } = payload;
+      const currentUserId = socket.data.userId;
+      if (!conversationId || !currentUserId) return;
+
+      const res = await markConversationSeen(conversationId, currentUserId);
+      socket.to(conversationId).emit("messages-seen", {
+        conversationId,
+        seenBy: currentUserId,
+        seenAt: (res && res.seenAt) || Date.now()
       });
     });
 
     /**
-     * Message Seen Notification
+     * Typing Indicators
      */
-    socket.on("mark-seen", async () => {
-      const role = socket.data.role;
-      const roomId = socket.data.roomId;
-      if (!role || !roomId) return;
+    socket.on("typing", ({ conversationId }) => {
+      const convId = conversationId || socket.data.conversationId;
+      if (convId) {
+        socket.to(convId).emit("typing", {
+          conversationId: convId,
+          userId: socket.data.userId,
+          name: socket.data.name
+        });
+      }
+    });
 
-      const { seenAt } = await markMessagesAsSeen(roomId, role);
-      socket.to(roomId).emit("messages-seen", {
-        seenBy: role,
-        at: seenAt
-      });
+    socket.on("stop-typing", ({ conversationId }) => {
+      const convId = conversationId || socket.data.conversationId;
+      if (convId) {
+        socket.to(convId).emit("stop-typing", {
+          conversationId: convId,
+          userId: socket.data.userId
+        });
+      }
     });
 
     /**
-     * Clear Chat History for the Room
+     * Edit Message
      */
-    socket.on("clear-room", async (reply = () => {}) => {
-      const roomId = socket.data.roomId;
-      if (!roomId) return reply({ ok: false, error: "Not in room." });
+    socket.on("edit-message", async (payload = {}, reply = () => {}) => {
+      const { id, conversationId, newText } = payload;
+      if (!id || !newText) return reply({ ok: false, error: "Invalid edit payload." });
 
-      await clearRoomMessages(roomId);
-      clearRoomAttachments(roomId);
-      io.to(roomId).emit("chat-cleared");
-      console.log(`🗑️ [Socket] Chat history cleared by ${socket.data.role}.`);
+      const res = await editDirectMessage(id, newText);
+      const targetConvId = conversationId || socket.data.conversationId;
+      if (targetConvId) {
+        io.to(targetConvId).emit("message-edited", {
+          id,
+          conversationId: targetConvId,
+          text: newText,
+          editedAt: res.editedAt
+        });
+      }
       reply({ ok: true });
     });
 
     /**
-     * Delete Selected Messages
+     * Delete Messages
      */
-    socket.on("delete-messages", async (data, reply = () => {}) => {
-      const roomId = socket.data.roomId;
-      if (!roomId) return reply({ ok: false, error: "Not in room." });
-
-      const messageIds = Array.isArray(data?.messageIds)
-        ? data.messageIds
-        : (data?.id ? [data.id] : []);
-
-      if (messageIds.length === 0) {
-        return reply({ ok: false, error: "No messages specified for deletion." });
+    socket.on("delete-messages", async (payload = {}, reply = () => {}) => {
+      const { conversationId, messageIds } = payload;
+      const targetConvId = conversationId || socket.data.conversationId;
+      if (!targetConvId || !messageIds || messageIds.length === 0) {
+        return reply({ ok: false, error: "Missing message IDs." });
       }
 
-      await deleteMessages(roomId, messageIds);
-      io.to(roomId).emit("messages-deleted", { messageIds });
-      console.log(`🗑️ [Socket] ${messageIds.length} message(s) deleted by ${socket.data.role}.`);
-      reply({ ok: true, deletedCount: messageIds.length });
+      await deleteDirectMessages(targetConvId, messageIds);
+      io.to(targetConvId).emit("messages-deleted", {
+        conversationId: targetConvId,
+        messageIds
+      });
+      reply({ ok: true });
+    });
+
+    /**
+     * Clear All Chat History in Conversation
+     */
+    socket.on("clear-chat", async (payload = {}, reply = () => {}) => {
+      const { conversationId } = payload;
+      const targetConvId = conversationId || socket.data.conversationId;
+      if (!targetConvId) return reply({ ok: false, error: "Missing conversation ID." });
+
+      await clearDirectConversation(targetConvId);
+      clearConversationAttachments(targetConvId);
+      io.to(targetConvId).emit("chat-cleared", { conversationId: targetConvId });
+      reply({ ok: true });
     });
 
     /**
      * User Settings Persistence (Notification Sound & Alerts saved in Database)
      */
-    socket.on("update-settings", async (data, reply = () => {}) => {
-      const role = socket.data.role;
-      const roomId = socket.data.roomId || "0202";
-      if (!role) {
-        if (typeof reply === "function") reply({ ok: false, error: "Role not set." });
+    socket.on("update-settings", async (data = {}, reply = () => {}) => {
+      const userId = socket.data.userId;
+      if (!userId) {
+        if (typeof reply === "function") reply({ ok: false, error: "Not authenticated." });
         return;
       }
 
-      const res = await saveUserSettings(roomId, role, {
+      const res = await saveUserSettings(userId, {
         soundEnabled: data?.soundEnabled,
         notificationsEnabled: data?.notificationsEnabled
       });
-      console.log(`⚙️ [Settings] ${role} in ${roomId} updated settings:`, res.settings);
+      console.log(`⚙️ [Settings] User ${userId} updated settings:`, res.settings);
       if (typeof reply === "function") reply({ ok: true, settings: res.settings });
     });
 
     socket.on("get-settings", async (reply = () => {}) => {
-      const role = socket.data.role;
-      const roomId = socket.data.roomId || "0202";
-      if (!role) {
-        if (typeof reply === "function") reply({ ok: false, error: "Role not set." });
+      const userId = socket.data.userId;
+      if (!userId) {
+        if (typeof reply === "function") reply({ ok: false, error: "Not authenticated." });
         return;
       }
-      const settings = await getUserSettings(roomId, role);
+
+      const settings = await getUserSettings(userId);
       if (typeof reply === "function") reply({ ok: true, settings });
     });
 
+    socket.on("profile-updated", (payload = {}) => {
+      const userId = socket.data.userId;
+      if (!userId) return;
+      socket.broadcast.emit("user-profile-updated", {
+        userId,
+        name: payload.name,
+        avatar: payload.avatar
+      });
+    });
+
+    // -------------------------------------------------------------
+    // WebRTC 1-on-1 Voice & Video Call Signalling
+    // -------------------------------------------------------------
+
+    socket.on("call-offer", (payload) => {
+      const { receiverId, conversationId, offer, callType } = payload || {};
+      const targetSocketId = onlineUsers.get(receiverId);
+
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("call-offer", {
+          fromUserId: socket.data.userId,
+          fromName: socket.data.name || "Caller",
+          conversationId,
+          offer,
+          callType: callType || "audio"
+        });
+      } else {
+        socket.emit("call-rejected", { reason: "User is currently offline." });
+      }
+    });
+
+    socket.on("call-answer", (payload) => {
+      const { receiverId, answer } = payload || {};
+      const targetSocketId = onlineUsers.get(receiverId);
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("call-answer", {
+          fromUserId: socket.data.userId,
+          answer
+        });
+      }
+    });
+
+    socket.on("ice-candidate", (payload) => {
+      const { receiverId, candidate } = payload || {};
+      const targetSocketId = onlineUsers.get(receiverId);
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("ice-candidate", {
+          fromUserId: socket.data.userId,
+          candidate
+        });
+      }
+    });
+
+    socket.on("call-end", (payload) => {
+      const { receiverId } = payload || {};
+      const targetSocketId = onlineUsers.get(receiverId);
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("call-end", { fromUserId: socket.data.userId });
+      }
+    });
+
+    socket.on("call-rejected", (payload) => {
+      const { receiverId, reason } = payload || {};
+      const targetSocketId = onlineUsers.get(receiverId);
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("call-rejected", {
+          fromUserId: socket.data.userId,
+          reason: reason || "Call declined"
+        });
+      }
+    });
+
     /**
-     * Disconnect handler with 10-second grace period
+     * Disconnect Handling
      */
     socket.on("disconnect", async () => {
-      const role = socket.data.role;
-      const roomId = socket.data.roomId;
-      if (role && roomMembers.get(role) === socket.id) {
-        const timer = setTimeout(async () => {
-          disconnectTimers.delete(role);
-          if (roomMembers.get(role) === socket.id) {
-            roomMembers.delete(role);
-            const lastSeen = Date.now();
-            if (roomId) {
-              await saveUserLastSeen(roomId, role, lastSeen);
-              io.to(roomId).emit("user-status", { role, isOnline: false, lastSeen });
-              io.to(roomId).emit("typing", { role, isTyping: false });
-              io.to(roomId).emit("room-count", roomMembers.size);
-            }
-            console.log(`🔴 [Socket] ${role.toUpperCase()} went offline after grace period.`);
-          }
-        }, 10000);
+      const userId = socketToUser.get(socket.id);
+      if (userId) {
+        onlineUsers.delete(userId);
+        socketToUser.delete(socket.id);
 
-        disconnectTimers.set(role, timer);
+        const now = Date.now();
+        await updateUserLastSeen(userId, now);
+
+        console.log(`🔴 [Socket Offline] User ${userId} disconnected. Remaining online: ${onlineUsers.size}`);
+
+        io.emit("user-presence", {
+          userId,
+          isOnline: false,
+          lastSeen: now
+        });
       }
     });
   });
@@ -575,16 +532,11 @@ function setupSocketIO(httpServer) {
   return io;
 }
 
-function getRoomMembers() {
-  return roomMembers;
-}
-
-function getIO() {
-  return ioInstance;
+function getOnlineUsers() {
+  return onlineUsers;
 }
 
 module.exports = {
   setupSocketIO,
-  getRoomMembers,
-  getIO
+  getOnlineUsers
 };

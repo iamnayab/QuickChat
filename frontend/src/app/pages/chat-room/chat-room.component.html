@@ -1,471 +1,753 @@
-<section class="chat-card" [style.borderColor]="isDragOver ? '#38bdf8' : ''" (dragover)="onDragOver($event)"
-  (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
-  <div class="chat-head">
-    <div class="chat-info">
-      <div class="eyebrow" [style.color]="myRole === 'he' ? '#93c5fd' : '#fda4af'">
-        YOU: {{ myRole === 'he' ? 'Harry' : 'Elira' }}
+<div class="chat-app-layout" [class.show-chat-mobile]="mobileView === 'chat'">
+  <!-- ============================================================
+       1. LEFT SIDEBAR: PROFILE, SEARCH & CONVERSATIONS
+       ============================================================ -->
+  <aside class="chat-sidebar">
+    <!-- Current User Profile Header -->
+    <header class="sidebar-header">
+      <div class="user-profile-badge" (click)="openAboutModal()" title="My Profile & Settings (Click to Open)">
+        <div class="user-avatar-circle clickable-avatar" (click)="viewOwnProfilePic($event)" title="View profile picture">
+          @if (currentUser.avatar) {
+            <img [src]="currentUser.avatar" [alt]="currentUser.name" class="avatar-photo" />
+          } @else {
+            {{ (currentUser.name || currentUser.email).charAt(0).toUpperCase() }}
+          }
+        </div>
+        <div class="user-profile-info">
+          <div class="user-display-name-row">
+            <span class="user-display-name">{{ currentUser.name }}</span>
+            <span class="verified-tick" title="Verified Account">✓</span>
+          </div>
+          <span class="user-email-text">{{ currentUser.email }}</span>
+        </div>
       </div>
-    </div>
-
-    <div class="chat-actions">
-      <!-- Voice Call Button -->
-      <button class="action-icon-btn call-action-btn" type="button" title="Voice Call" (click)="startCall('audio')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-          stroke-linejoin="round">
-          <path
-            d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-        </svg>
-      </button>
-
-      <!-- Video Call Button -->
-      <button class="action-icon-btn video-action-btn" type="button" title="Video Call" (click)="startCall('video')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-          stroke-linejoin="round">
-          <polygon points="23 7 16 12 23 17 23 7" />
-          <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-        </svg>
-      </button>
-
-      <!-- 3-Dot More Options Menu -->
-      <div class="menu-container">
-        <button
-          class="action-icon-btn menu-action-btn"
-          [class.active-menu]="isMenuOpen"
-          type="button"
-          title="More options"
-          (click)="toggleMenu($event)"
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="12" cy="12" r="2"></circle>
-            <circle cx="12" cy="5" r="2"></circle>
-            <circle cx="12" cy="19" r="2"></circle>
+      <div class="sidebar-header-actions">
+        <button type="button" class="sidebar-icon-btn settings-btn" title="About / Profile Settings" (click)="openAboutModal()">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
+        <button type="button" class="sidebar-logout-btn" title="Sign Out" (click)="onSignOut()">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </button>
+      </div>
+    </header>
 
-        @if (isMenuOpen) {
-          <!-- Backdrop to close menu when clicking or touching outside -->
-          <div class="menu-backdrop" (click)="closeMenu()" (touchstart)="closeMenu()"></div>
-
-          <!-- Dropdown Menu -->
-          <div class="chat-menu-dropdown" role="menu">
-            <!-- 1. Select Messages to Delete -->
-            <button type="button" class="menu-item" (click)="onMenuSelectMessages()">
-              <span class="menu-item-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="9 11 12 14 22 4"></polyline>
-                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
-                </svg>
-              </span>
-              <div class="menu-item-text">
-                <span class="menu-item-label">{{ isSelectionMode ? 'Exit Selection Mode' : 'Select Messages' }}</span>
-                <span class="menu-item-sub">Select and delete messages</span>
-              </div>
-              @if (isSelectionMode) {
-                <span class="menu-item-badge">Active</span>
-              }
-            </button>
-
-            <!-- 2. Notification Sound Toggle -->
-            <button type="button" class="menu-item" (click)="onMenuToggleSound()">
-              <span class="menu-item-icon">
-                @if (isSoundEnabled) {
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                  </svg>
-                } @else {
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                    <path d="M18.63 13A17.89 17.89 0 0 1 18 8"></path>
-                    <path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"></path>
-                    <path d="M18 8a6 6 0 0 0-9.33-5"></path>
-                    <line x1="1" y1="1" x2="23" y2="23"></line>
-                  </svg>
-                }
-              </span>
-              <div class="menu-item-text">
-                <span class="menu-item-label">Notification Sound</span>
-                <span class="menu-item-sub">{{ isSoundEnabled ? 'Sound is ON' : 'Sound is MUTED' }}</span>
-              </div>
-              <span class="toggle-pill" [class.toggle-on]="isSoundEnabled">
-                <span class="toggle-dot"></span>
-              </span>
-            </button>
-
-            <!-- 3. Desktop/Alerts Notification Toggle -->
-            <button type="button" class="menu-item" (click)="onMenuToggleNotifications()">
-              <span class="menu-item-icon">
-                @if (isNotificationsEnabled) {
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                  </svg>
-                } @else {
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                    <line x1="2" y1="2" x2="22" y2="22"></line>
-                  </svg>
-                }
-              </span>
-              <div class="menu-item-text">
-                <span class="menu-item-label">Notifications</span>
-                <span class="menu-item-sub">{{ isNotificationsEnabled ? 'Alerts are ON' : 'Alerts are MUTED' }}</span>
-              </div>
-              <span class="toggle-pill" [class.toggle-on]="isNotificationsEnabled">
-                <span class="toggle-dot"></span>
-              </span>
-            </button>
-
-            <div class="menu-divider"></div>
-
-            <!-- 4. Clear All Chat -->
-            <button type="button" class="menu-item menu-item-danger" (click)="onMenuClearChat()">
-              <span class="menu-item-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-              </span>
-              <div class="menu-item-text">
-                <span class="menu-item-label">Clear All Chat</span>
-                <span class="menu-item-sub">Permanently delete history</span>
-              </div>
-            </button>
-
-            <!-- 5. Leave Room -->
-            <button type="button" class="menu-item menu-item-leave" (click)="onMenuLeaveRoom()">
-              <span class="menu-item-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                  <polyline points="16 17 21 12 16 7" />
-                  <line x1="21" y1="12" x2="9" y2="12" />
-                </svg>
-              </span>
-              <div class="menu-item-text">
-                <span class="menu-item-label">Leave Room</span>
-                <span class="menu-item-sub">Exit this chat session</span>
-              </div>
-            </button>
-          </div>
+    <!-- Search Users by Email Bar -->
+    <div class="sidebar-search-wrap">
+      <div class="search-input-box">
+        <span class="search-icon">🔍</span>
+        <input
+          type="text"
+          placeholder="Search user by email…"
+          [(ngModel)]="searchQuery"
+          (input)="onSearchInput()"
+        />
+        @if (searchQuery) {
+          <button type="button" class="clear-search-btn" (click)="clearSearch()">✕</button>
         }
       </div>
-    </div>
-  </div>
 
-  <!-- Multi-select Action Bar -->
-  @if (isSelectionMode || selectedMessageIds.size > 0) {
-    <div class="selection-action-bar">
-      <div class="selection-count-info">
-        <span class="selection-badge">{{ selectedMessageIds.size }}</span>
-        <span>selected</span>
+      <!-- Search Results Dropdown -->
+      @if (searchQuery.trim().length > 0) {
+        <div class="search-results-tray">
+          <div class="search-tray-header">
+            <span>Search Results</span>
+            @if (isSearching) {
+              <span class="search-spinner"></span>
+            }
+          </div>
+
+          @if (!isSearching && searchResults.length === 0) {
+            <div class="no-search-results">
+              No registered user found for "{{ searchQuery }}"
+            </div>
+          }
+
+          @for (user of searchResults; track user.id) {
+            <div class="search-result-item" (click)="selectUserToChat(user)">
+              <div class="user-avatar-circle mini-avatar clickable-avatar" (click)="viewPartnerProfilePic(user, $event)" title="View profile photo">
+                @if (user.avatar) {
+                  <img [src]="user.avatar" [alt]="user.name" class="avatar-photo" />
+                } @else {
+                  {{ user.name.charAt(0).toUpperCase() }}
+                }
+              </div>
+              <div class="search-user-info">
+                <span class="search-user-name">{{ user.name }}</span>
+                <span class="search-user-email">{{ user.email }}</span>
+              </div>
+              <span class="start-chat-tag">Chat 💬</span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Recent Conversations List -->
+    <div class="sidebar-conv-list">
+      <div class="conv-section-title">CHATS</div>
+
+      @if (conversations.length === 0) {
+        <div class="empty-conv-placeholder">
+          <div class="empty-conv-icon">👋</div>
+          <p>No conversations yet.</p>
+          <span>Search an email above to start messaging!</span>
+        </div>
+      }
+
+      @for (conv of conversations; track conv.conversationId) {
+        <div
+          class="conv-card-item"
+          [class.active-conv]="activeConversation?.conversationId === conv.conversationId"
+          (click)="openConversation(conv)"
+        >
+          <div class="conv-avatar-wrap" (click)="viewPartnerProfilePic(conv.partner, $event)" title="Click to view full photo">
+            <div class="user-avatar-circle">
+              @if (conv.partner.avatar) {
+                <img [src]="conv.partner.avatar" [alt]="conv.partner.name" class="avatar-photo" />
+              } @else {
+                {{ (conv.partner.name || conv.partner.email).charAt(0).toUpperCase() }}
+              }
+            </div>
+            @if (conv.partner.isOnline) {
+              <span class="presence-dot online-dot" title="Online"></span>
+            }
+          </div>
+
+          <div class="conv-details">
+            <div class="conv-row-top">
+              <span class="conv-name">{{ conv.partner.name }}</span>
+              <span class="conv-time">{{ formatTime(conv.lastMessage.sentAt) }}</span>
+            </div>
+            <div class="conv-row-bottom">
+              <span class="conv-snippet">{{ conv.lastMessage.text }}</span>
+              @if (conv.unreadCount > 0) {
+                <span class="unread-pill-badge">{{ conv.unreadCount }}</span>
+              }
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  </aside>
+
+  <!-- ============================================================
+       2. RIGHT PANE: ACTIVE CHAT CONVERSATION
+       ============================================================ -->
+  <main class="chat-main-area">
+    <!-- Empty State when no conversation selected -->
+    @if (!activeConversation || !activePartner) {
+      <div class="no-chat-selected-stage">
+        <div class="no-chat-icon">💬</div>
+        <h2>Welcome to QuickChat</h2>
+        <p>Select a contact from the sidebar or search a user's email to start chatting in real time.</p>
       </div>
-      <div class="selection-actions">
-        <button type="button" class="sel-btn sel-btn-select-all" (click)="selectAllMessages()">
-          Select All
+    } @else {
+      <!-- Active Chat Card -->
+      <section class="chat-card">
+        <!-- Chat Head: Partner Details & Actions -->
+        <header class="chat-head">
+          <div class="chat-head-partner" (click)="viewPartnerProfilePic(activePartner, $event)" title="Click to view full profile photo">
+            <div class="user-avatar-circle mini-head-avatar clickable-avatar">
+              @if (activePartner.avatar) {
+                <img [src]="activePartner.avatar" [alt]="activePartner.name" class="avatar-photo" />
+              } @else {
+                {{ (activePartner.name || activePartner.email).charAt(0).toUpperCase() }}
+              }
+            </div>
+            <div class="partner-meta-text">
+              <span class="partner-title">{{ activePartner.name }}</span>
+              <span class="partner-presence" [class.is-online]="isPartnerOnline">
+                {{ isPartnerOnline ? '● Online' : formatLastSeen(partnerLastSeen) }}
+              </span>
+            </div>
+          </div>
+
+          <div class="chat-actions">
+            <!-- Voice Call Button -->
+            <button class="action-icon-btn call-action-btn" type="button" title="Voice Call" (click)="startCall('audio')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+              </svg>
+            </button>
+
+            <!-- Video Call Button -->
+            <button class="action-icon-btn video-action-btn" type="button" title="Video Call" (click)="startCall('video')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7"/>
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+              </svg>
+            </button>
+
+            <!-- 3-Dot More Options Menu -->
+            <div class="menu-container">
+              <button
+                class="action-icon-btn menu-action-btn"
+                [class.active-menu]="isMenuOpen"
+                type="button"
+                title="More options"
+                (click)="toggleMenu($event)"
+              >
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="12" cy="12" r="2"></circle>
+                  <circle cx="12" cy="5" r="2"></circle>
+                  <circle cx="12" cy="19" r="2"></circle>
+                </svg>
+              </button>
+
+              @if (isMenuOpen) {
+                <!-- Backdrop to close menu when clicking or touching outside -->
+                <div class="menu-backdrop" (click)="closeMenu()" (touchstart)="closeMenu()"></div>
+
+                <!-- Dropdown Menu -->
+                <div class="chat-menu-dropdown" role="menu">
+                  <!-- 1. Select Messages to Delete -->
+                  <button type="button" class="menu-item" (click)="onMenuSelectMessages()">
+                    <span class="menu-item-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="9 11 12 14 22 4"></polyline>
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                      </svg>
+                    </span>
+                    <div class="menu-item-text">
+                      <span class="menu-item-label">{{ isSelectionMode ? 'Exit Selection Mode' : 'Select Messages' }}</span>
+                      <span class="menu-item-sub">Select and delete messages</span>
+                    </div>
+                    @if (isSelectionMode) {
+                      <span class="menu-item-badge">Active</span>
+                    }
+                  </button>
+
+                  <!-- 2. Notification Sound Toggle -->
+                  <button type="button" class="menu-item" (click)="onMenuToggleSound()">
+                    <span class="menu-item-icon">
+                      @if (isSoundEnabled) {
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                        </svg>
+                      } @else {
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                          <path d="M18.63 13A17.89 17.89 0 0 1 18 8"></path>
+                          <path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"></path>
+                          <path d="M18 8a6 6 0 0 0-9.33-5"></path>
+                          <line x1="1" y1="1" x2="23" y2="23"></line>
+                        </svg>
+                      }
+                    </span>
+                    <div class="menu-item-text">
+                      <span class="menu-item-label">Notification Sound</span>
+                      <span class="menu-item-sub">{{ isSoundEnabled ? 'Sound is ON' : 'Sound is MUTED' }}</span>
+                    </div>
+                    <span class="toggle-pill" [class.toggle-on]="isSoundEnabled">
+                      <span class="toggle-dot"></span>
+                    </span>
+                  </button>
+
+                  <!-- 3. Desktop/Alerts Notification Toggle -->
+                  <button type="button" class="menu-item" (click)="onMenuToggleNotifications()">
+                    <span class="menu-item-icon">
+                      @if (isNotificationsEnabled) {
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                        </svg>
+                      } @else {
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                          <line x1="2" y1="2" x2="22" y2="22"></line>
+                        </svg>
+                      }
+                    </span>
+                    <div class="menu-item-text">
+                      <span class="menu-item-label">Notifications</span>
+                      <span class="menu-item-sub">{{ isNotificationsEnabled ? 'Alerts are ON' : 'Alerts are MUTED' }}</span>
+                    </div>
+                    <span class="toggle-pill" [class.toggle-on]="isNotificationsEnabled">
+                      <span class="toggle-dot"></span>
+                    </span>
+                  </button>
+
+                  <div class="menu-divider"></div>
+
+                  <!-- 4. Clear All Chat -->
+                  <button type="button" class="menu-item menu-item-danger" (click)="onMenuClearChat()">
+                    <span class="menu-item-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                      </svg>
+                    </span>
+                    <div class="menu-item-text">
+                      <span class="menu-item-label">Clear All Chat</span>
+                      <span class="menu-item-sub">Permanently delete history</span>
+                    </div>
+                  </button>
+                </div>
+              }
+            </div>
+
+            <!-- Back to Chats / Contacts Button (Right Side) -->
+            <button
+              class="action-icon-btn back-to-chats-btn"
+              type="button"
+              title="Back to Chats"
+              (click)="backToSidebar()"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Multi-select Action Bar -->
+        @if (isSelectionMode || selectedMessageIds.size > 0) {
+          <div class="selection-action-bar">
+            <span class="selection-badge">{{ selectedMessageIds.size }} selected</span>
+            <div class="selection-actions">
+              <button type="button" class="sel-btn" (click)="selectAllMessages()">Select All</button>
+              <button type="button" class="sel-btn sel-btn-delete" [disabled]="selectedMessageIds.size === 0" (click)="deleteSelectedMessages()">
+                🗑️ Delete ({{ selectedMessageIds.size }})
+              </button>
+              <button type="button" class="sel-btn" (click)="cancelSelection()">✕ Cancel</button>
+            </div>
+          </div>
+        }
+
+        <!-- Messages Area -->
+        <div #messagesContainer class="messages" aria-live="polite">
+          @if (messages.length === 0) {
+            <div class="empty-state">
+              <p>Say hello to start the conversation! 👋</p>
+            </div>
+          }
+
+          @for (msg of messages; track msg.id) {
+            <div
+              class="bubble-row"
+              [class.mine-row]="msg.senderId === currentUser.id"
+              [class.theirs-row]="msg.senderId !== currentUser.id"
+              [class.is-selected]="isMessageSelected(msg.id)"
+              (click)="isSelectionMode ? toggleMessageSelection(msg.id, $event) : null"
+            >
+              @if (isSelectionMode) {
+                <div class="selection-checkbox" [class.checked]="isMessageSelected(msg.id)">
+                  @if (isMessageSelected(msg.id)) { ✓ }
+                </div>
+              }
+
+              <div
+                class="bubble"
+                [class.mine]="msg.senderId === currentUser.id"
+                [class.theirs]="msg.senderId !== currentUser.id"
+                (touchstart)="onTouchStart($event, msg)"
+                (touchmove)="onTouchMove($event, msg)"
+                (touchend)="onTouchEnd($event, msg)"
+              >
+                <!-- Quoted Reply Snippet -->
+                @if (msg.replyTo) {
+                  <div class="quoted-reply-box">
+                    <div class="quoted-sender">{{ msg.replyTo.senderName }}</div>
+                    <div class="quoted-snippet">{{ msg.replyTo.text }}</div>
+                  </div>
+                }
+
+                <!-- Text Content -->
+                @if (!msg.isAttachment && msg.text) {
+                  <div class="content">{{ msg.text }}</div>
+                }
+
+                <!-- Completed Image Attachment (100% Original Quality) -->
+                @if (msg.isAttachment && msg.attachment?.meta?.isImage && msg.attachment?.blobUrl) {
+                  <div
+                    class="attachment-img-container"
+                    title="Click to view & zoom full quality"
+                    (click)="openLightbox(msg.attachment!.blobUrl!, msg.attachment!.meta.fileName)"
+                  >
+                    <img class="attachment-img-thumb" [src]="msg.attachment!.blobUrl!" [alt]="msg.attachment!.meta.fileName" loading="lazy" />
+                  </div>
+                  @if (msg.text) {
+                    <div class="attachment-caption-text">{{ msg.text }}</div>
+                  }
+                }
+
+                <!-- Completed File Attachment -->
+                @if (msg.isAttachment && !msg.attachment?.meta?.isImage && msg.attachment) {
+                  <div
+                    class="attachment-file-bubble"
+                    (click)="downloadBlob(msg.attachment!.blobUrl, msg.attachment!.meta.fileName)"
+                    title="Click to download file"
+                  >
+                    <div class="attachment-file-bubble-icon">
+                      {{ getFileEmoji(msg.attachment.meta.fileType, msg.attachment.meta.fileName) }}
+                    </div>
+                    <div class="attachment-file-bubble-info">
+                      <div class="attachment-file-bubble-name">{{ msg.attachment.meta.fileName }}</div>
+                      <div class="attachment-file-bubble-size">{{ formatBytes(msg.attachment.meta.fileSize) }}</div>
+                    </div>
+                    <div class="attachment-file-bubble-action" title="Download">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                      </svg>
+                    </div>
+                  </div>
+                }
+
+                <!-- Time, Edited & Seen Status -->
+                <time>
+                  @if (msg.isEdited) {
+                    <span class="edited-tag">(edited)</span>
+                  }
+                  <span>{{ formatTime(msg.sentAt) }}</span>
+                  @if (msg.senderId === currentUser.id) {
+                    <span class="ticks" [class.seen]="msg.seen">
+                      {{ msg.seen ? '✓✓' : '✓' }}
+                    </span>
+                  }
+                </time>
+
+                <!-- Action Tools on Hover -->
+                @if (!isSelectionMode) {
+                  <div class="bubble-actions">
+                    <button type="button" class="bubble-action-btn" title="Reply" (click)="setReplyTo(msg)">↩️</button>
+                    @if (msg.senderId === currentUser.id && !msg.isAttachment) {
+                      <button type="button" class="bubble-action-btn" title="Edit" (click)="startEdit(msg)">✏️</button>
+                    }
+                    <button type="button" class="bubble-action-btn btn-delete-bubble" title="Delete" (click)="confirmDeleteSingleMessage(msg, $event)">🗑️</button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        </div>
+
+        <!-- Typing Indicator Wave -->
+        @if (partnerIsTyping) {
+          <div class="typing-indicator-bar">
+            <span>{{ activePartner.name }} is typing…</span>
+          </div>
+        }
+
+        <!-- Composer Area -->
+        <footer class="composer-container">
+          <!-- Quoted Reply Bar -->
+          @if (replyingTo) {
+            <div class="composer-action-bar">
+              <div class="bar-info">
+                <span>Replying to <strong>{{ replyingTo.senderName }}</strong>:</span>
+                <span class="bar-snippet">{{ replyingTo.text }}</span>
+              </div>
+              <button type="button" class="bar-cancel-btn" (click)="cancelReply()">✕</button>
+            </div>
+          }
+
+          <!-- Edit Bar -->
+          @if (editingMessage) {
+            <div class="composer-action-bar edit-mode-bar">
+              <div class="bar-info">
+                <span>Editing message</span>
+              </div>
+              <button type="button" class="bar-cancel-btn" (click)="cancelEdit()">✕</button>
+            </div>
+          }
+
+          <div class="composer">
+            <!-- Hidden file input -->
+            <input #fileInput type="file" style="display: none" (change)="onFileSelected($event)" />
+
+            <!-- Attach button -->
+            <button type="button" class="btn-attach" title="Attach picture or document" (click)="triggerFileInput()">
+              📎
+            </button>
+
+            <!-- Text Input -->
+            <input
+              #messageInputField
+              type="text"
+              class="composer-input"
+              placeholder="Type a message…"
+              [(ngModel)]="inputMessage"
+              (input)="onMessageInput()"
+              (keydown)="onKeyDown($event)"
+              autocomplete="off"
+            />
+
+            <!-- Send button -->
+            <button
+              type="button"
+              class="btn-send"
+              title="Send"
+              [disabled]="!inputMessage.trim()"
+              (click)="sendMessage()"
+            >
+              ➤
+            </button>
+          </div>
+        </footer>
+      </section>
+    }
+  </main>
+</div>
+
+<!-- Attachment Preview Modal -->
+<app-attachment-modal
+  [show]="showPreviewModal"
+  [stagedFile]="stagedFile"
+  [stagedFilePreviewUrl]="stagedFilePreviewUrl"
+  [stagedFileIsImage]="stagedFileIsImage"
+  [stagedFileName]="stagedFileName"
+  [stagedFileMetaText]="stagedFileMetaText"
+  [stagedFileIcon]="stagedFileIcon"
+  [isSending]="isSendingAttachment"
+  [error]="attachmentModalError"
+  (close)="closePreviewModal()"
+  (send)="sendStagedAttachment($event)"
+></app-attachment-modal>
+
+<!-- Lightbox Viewer (Full Quality & Download) -->
+<app-lightbox
+  [show]="showLightbox"
+  [imageUrl]="lightboxUrl"
+  [title]="lightboxTitle"
+  (close)="closeLightbox()"
+  (download)="downloadBlob($event.url, $event.title)"
+></app-lightbox>
+
+<!-- ============================================================
+     3. ABOUT / MY PROFILE & ACCOUNT MODAL
+     ============================================================ -->
+@if (showAboutModal) {
+  <div class="about-modal-backdrop" (click)="closeAboutModal()">
+    <div class="about-modal-card" (click)="$event.stopPropagation()">
+      <!-- Modal Header -->
+      <div class="about-modal-header">
+        <div class="about-header-title">
+          <span class="about-header-icon">👤</span>
+          <h3>My Profile & Settings</h3>
+        </div>
+        <button type="button" class="about-close-btn" (click)="closeAboutModal()" title="Close">✕</button>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="about-tabs-bar">
+        <button
+          type="button"
+          class="about-tab-btn"
+          [class.active-tab]="aboutTab === 'profile'"
+          (click)="aboutTab = 'profile'; profileFeedback = { type: '', text: '' }"
+        >
+          <span>👤</span> Profile
         </button>
         <button
           type="button"
-          class="sel-btn sel-btn-delete"
-          [disabled]="selectedMessageIds.size === 0"
-          (click)="deleteSelectedMessages()"
+          class="about-tab-btn"
+          [class.active-tab]="aboutTab === 'security'"
+          (click)="aboutTab = 'security'; profileFeedback = { type: '', text: '' }"
         >
-          🗑️ Delete ({{ selectedMessageIds.size }})
+          <span>🔒</span> Security
         </button>
-        <button type="button" class="sel-btn sel-btn-cancel" (click)="cancelSelection()">
-          ✕ Cancel
+        <button
+          type="button"
+          class="about-tab-btn"
+          [class.active-tab]="aboutTab === 'account'"
+          (click)="aboutTab = 'account'; profileFeedback = { type: '', text: '' }"
+        >
+          <span>✉️</span> Email & Info
         </button>
       </div>
-    </div>
-  }
 
-  <div class="room-meta">
-    <span>{{ peopleCount }} / 2 connected</span>
-    <span class="presence-tag" [style.color]="isPartnerOnline ? '#10b981' : '#94a3b8'">
-      ● {{ myRole === 'he' ? 'Elira' : 'Harry' }} {{ isPartnerOnline ? 'Online' : '' }}
-      <span class="connection" *ngIf="!isPartnerOnline">
-        {{ connectionText }}
-      </span>
-    </span>
-    @if (unreadCount > 0) {
-      <span class="unread-meta-badge">{{ unreadCount }} unread</span>
-    }
-  </div>
-
-  <!-- Messages Area with Lazy Pagination -->
-  <div #messagesContainer class="messages" aria-live="polite" (scroll)="onMessagesScroll($event)">
-    @if (hasMoreOlderMessages) {
-      <div class="load-older-banner" (click)="loadOlderMessages()" title="Load older messages">
-        @if (isLoadingOlderMessages) {
-          <span class="role-spinner"></span>
-          <span>Loading previous messages…</span>
-        } @else {
-          <span>↑ Load older messages ({{ loadedHistoryIndex }} earlier)</span>
-        }
-      </div>
-    }
-
-    @if (messages.length === 0) {
-    <div class="empty-state">
-      <strong>Welcome to QuickChat</strong>
-      <p>Messages are end-to-end encrypted and saved in database.</p>
-    </div>
-    }
-
-    @for (msg of messages; track msg.id) {
-      <!-- Unread Messages Divider Indicator -->
-      @if (msg.id === firstUnreadMessageId) {
-        <div class="unread-separator">
-          <div class="unread-pill">
-            <span>⚡ Unread Messages ({{ unreadCount }})</span>
-          </div>
+      <!-- Feedback Alert Banner -->
+      @if (profileFeedback.text) {
+        <div class="about-alert" [class.alert-success]="profileFeedback.type === 'success'" [class.alert-error]="profileFeedback.type === 'error'">
+          <span>{{ profileFeedback.type === 'success' ? '✅' : '⚠️' }}</span>
+          <p>{{ profileFeedback.text }}</p>
         </div>
       }
 
-      @if (msg.isSystem) {
-        <div class="system-note">{{ msg.text }}</div>
-      } @else {
-        <div
-          [id]="'msg-' + msg.id"
-          class="bubble-row"
-          [class.mine-row]="msg.senderRole === myRole"
-          [class.theirs-row]="msg.senderRole !== myRole"
-          [class.is-selected]="isMessageSelected(msg.id)"
-          [class.selection-active]="isSelectionMode"
-          (click)="isSelectionMode ? toggleMessageSelection(msg.id, $event) : null"
-        >
-          <!-- Multi-select checkbox indicator -->
-          @if (isSelectionMode) {
-            <div
-              class="selection-checkbox"
-              [class.checked]="isMessageSelected(msg.id)"
-              (click)="toggleMessageSelection(msg.id, $event)"
-            >
-              @if (isMessageSelected(msg.id)) {
-                <span>✓</span>
-              }
-            </div>
-          }
+      <!-- Modal Body -->
+      <div class="about-modal-body">
+        <!-- TAB 1: PROFILE PICTURE & NAME -->
+        @if (aboutTab === 'profile') {
+          <div class="tab-pane-content">
+            <!-- Large Avatar Upload Section -->
+            <div class="about-avatar-center">
+              <div class="about-avatar-wrap" (click)="avatarFileInput.click()" title="Click to change photo in original quality">
+                @if (currentUser.avatar) {
+                  <img [src]="currentUser.avatar" [alt]="currentUser.name" class="about-avatar-img" />
+                } @else {
+                  <div class="about-avatar-placeholder">
+                    {{ (currentUser.name || currentUser.email).charAt(0).toUpperCase() }}
+                  </div>
+                }
+                <div class="about-avatar-overlay">
+                  <span class="camera-icon">📷</span>
+                  <span class="camera-text">Change</span>
+                </div>
+              </div>
 
-          <!-- WhatsApp Swipe-to-reply reveal indicator -->
-          @if (!isSelectionMode && activeSwipeMsgId === msg.id && swipeOffset > 15) {
-            <div class="swipe-reply-hint">
-              ↩️
-            </div>
-          }
+              <!-- Hidden File Input for Original Quality Upload -->
+              <input
+                #avatarFileInput
+                type="file"
+                accept="image/*"
+                style="display: none"
+                (change)="onAvatarFileSelected($event)"
+              />
 
-          <div
-            class="bubble"
-            [class.mine]="msg.senderRole === myRole"
-            [class.theirs]="msg.senderRole !== myRole"
-            [class.role-he]="msg.senderRole === 'he'"
-            [class.role-she]="msg.senderRole === 'she'"
-            [style.transform]="!isSelectionMode && activeSwipeMsgId === msg.id && swipeOffset > 0 ? 'translateX(' + swipeOffset + 'px)' : ''"
-            (touchstart)="onTouchStart($event, msg)"
-            (touchmove)="onTouchMove($event, msg)"
-            (touchend)="onTouchEnd($event, msg)"
-          >
-            <!-- Sender label and action tools -->
-            <div class="bubble-header-row">
-              <span class="sender-label">
-                {{ msg.senderRole === 'he' ? 'Harry' : 'Elira' }}
-              </span>
-
-              <!-- Hover/Action buttons (Reply, Edit, Delete) -->
-              @if (!isSelectionMode) {
-                <div class="bubble-actions">
-                  <button type="button" class="bubble-action-btn" title="Reply (or swipe right)" (click)="setReplyTo(msg)">
-                    ↩️
-                  </button>
-                  @if (msg.senderRole === myRole && !msg.isSystem) {
-                    <button type="button" class="bubble-action-btn" [title]="msg.isAttachment ? 'Edit Caption' : 'Edit Message'"
-                      (click)="startEdit(msg)">
-                      ✏️
-                    </button>
-                  }
+              <div class="about-avatar-actions">
+                <button
+                  type="button"
+                  class="about-btn about-btn-primary"
+                  (click)="avatarFileInput.click()"
+                  [disabled]="isUpdatingProfile"
+                >
+                  📷 Upload New Photo
+                </button>
+                @if (currentUser.avatar) {
                   <button
                     type="button"
-                    class="bubble-action-btn btn-delete-bubble"
-                    title="Delete message"
-                    (click)="confirmDeleteSingleMessage(msg, $event)"
+                    class="about-btn about-btn-danger"
+                    (click)="removeAvatar()"
+                    [disabled]="isUpdatingProfile"
                   >
-                    🗑️
+                    🗑️ Remove
                   </button>
-                </div>
-              }
+                }
+              </div>
+              <span class="about-helper-text">✨ Uploaded in 100% original lossless quality (PNG, JPEG, WebP).</span>
             </div>
 
-            <!-- WhatsApp Style Quoted Reply Preview -->
-            @if (msg.replyTo) {
-              <div class="quoted-reply-box" [class.quote-he]="msg.replyTo.senderRole === 'he'"
-                [class.quote-she]="msg.replyTo.senderRole === 'she'" (click)="scrollToMessage(msg.replyTo.id)">
-                <div class="quoted-sender">
-                  {{ msg.replyTo.senderRole === 'he' ? 'Harry' : 'Elira' }}
-                </div>
-                <div class="quoted-snippet">{{ msg.replyTo.text }}</div>
+            <!-- Display Name Form -->
+            <div class="about-form-group">
+              <label>Display Name</label>
+              <div class="about-input-row">
+                <input
+                  type="text"
+                  class="about-input"
+                  placeholder="Your display name"
+                  [(ngModel)]="editName"
+                  (keydown.enter)="saveProfileName()"
+                />
+                <button
+                  type="button"
+                  class="about-btn about-btn-save"
+                  (click)="saveProfileName()"
+                  [disabled]="isUpdatingProfile || !editName.trim()"
+                >
+                  Save Name
+                </button>
               </div>
-            }
-
-            <!-- Regular text message -->
-            @if (!msg.isAttachment) {
-              <div class="content">{{ msg.text }}</div>
-            }
-
-            <!-- Ephemeral Attachment Message -->
-            @if (msg.isAttachment && msg.attachment) {
-              <div class="content">
-                <div class="attachment-card">
-                  <!-- Progress bar when transferring -->
-                  @if (!msg.attachment.isComplete && !msg.attachment.error) {
-                    <div class="attachment-progress-wrap">
-                      <div class="attachment-progress-text">
-                        <span>{{ msg.attachment.statusText }}</span>
-                        <span>{{ msg.attachment.progress }}%</span>
-                      </div>
-                      <div class="attachment-progress-bar">
-                        <div class="attachment-progress-fill" [style.width.%]="msg.attachment.progress"></div>
-                      </div>
-                    </div>
-                  }
-
-                  <!-- Error state -->
-                  @if (msg.attachment.error) {
-                    <div class="error" style="text-align: left; margin: 4px 0;">
-                      ⚠️ {{ msg.attachment.error }}
-                    </div>
-                  }
-
-                  <!-- Completed Image Attachment (WhatsApp Style) -->
-                  @if (msg.attachment.blobUrl && msg.attachment.meta.isImage) {
-                    <div class="attachment-img-container" title="Click to view & zoom"
-                      (click)="openLightbox(msg.attachment.blobUrl, msg.attachment.meta.fileName)">
-                      <img class="attachment-img-thumb" [src]="msg.attachment.blobUrl" [alt]="msg.attachment.meta.fileName"
-                        loading="lazy" />
-                    </div>
-                    @if (msg.text) {
-                      <div class="attachment-caption-text">{{ msg.text }}</div>
-                    }
-                  }
-
-                  <!-- Completed File Attachment -->
-                  @if (msg.attachment.isComplete && !msg.attachment.meta.isImage) {
-                    <div
-                      class="attachment-file-bubble"
-                      (click)="downloadBlob(msg.attachment.blobUrl, msg.attachment.meta.fileName)"
-                      title="Click to download file"
-                    >
-                      <div class="attachment-file-bubble-icon">
-                        {{ getFileEmoji(msg.attachment.meta.fileType, msg.attachment.meta.fileName) }}
-                      </div>
-                      <div class="attachment-file-bubble-info">
-                        <div class="attachment-file-bubble-name">{{ msg.attachment.meta.fileName }}</div>
-                        <div class="attachment-file-bubble-size">{{ formatBytes(msg.attachment.meta.fileSize) }}</div>
-                      </div>
-                      <div class="attachment-file-bubble-action" title="Download">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                          <polyline points="7 10 12 15 17 10"/>
-                          <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
-                      </div>
-                    </div>
-                  }
-                </div>
-              </div>
-            }
-
-            <!-- Time & Seen Status & Edited Indicator -->
-            <time [title]="formatFullDateTime(msg.sentAt)">
-              @if (msg.isEdited) {
-                <span class="edited-tag">(edited)</span>
-              }
-              <span>{{ formatMessageDateTime(msg.sentAt) }}</span>
-              @if (msg.senderRole === myRole) {
-                <span class="seen-status" [class.is-seen]="msg.seen">
-                  {{ msg.seen ? '✓✓ Seen' : (isPartnerOnline ? '✓✓' : '✓') }}
-                </span>
-              }
-            </time>
+            </div>
           </div>
-        </div>
-      }
-    }
+        }
+
+        <!-- TAB 2: SECURITY & PASSWORD -->
+        @if (aboutTab === 'security') {
+          <div class="tab-pane-content">
+            <div class="about-form-group">
+              <label>Current Password</label>
+              <input
+                type="password"
+                class="about-input"
+                placeholder="Enter current password"
+                [(ngModel)]="editCurrentPassword"
+                autocomplete="current-password"
+              />
+            </div>
+
+            <div class="about-form-group">
+              <label>New Password (min 6 characters)</label>
+              <input
+                type="password"
+                class="about-input"
+                placeholder="Enter new password"
+                [(ngModel)]="editNewPassword"
+                autocomplete="new-password"
+              />
+            </div>
+
+            <div class="about-form-group">
+              <label>Confirm New Password</label>
+              <input
+                type="password"
+                class="about-input"
+                placeholder="Re-enter new password"
+                [(ngModel)]="editConfirmPassword"
+                autocomplete="new-password"
+                (keydown.enter)="saveProfilePassword()"
+              />
+            </div>
+
+            <button
+              type="button"
+              class="about-btn about-btn-save about-btn-block"
+              (click)="saveProfilePassword()"
+              [disabled]="isUpdatingProfile || !editCurrentPassword || !editNewPassword"
+            >
+              Update Password 🔐
+            </button>
+          </div>
+        }
+
+        <!-- TAB 3: EMAIL & ACCOUNT DETAILS -->
+        @if (aboutTab === 'account') {
+          <div class="tab-pane-content">
+            <!-- Email Update Section -->
+            <div class="about-form-group">
+              <label>Email Address</label>
+              <div class="about-input-row">
+                <input
+                  type="email"
+                  class="about-input"
+                  placeholder="Enter email address"
+                  [(ngModel)]="editEmail"
+                  (keydown.enter)="saveProfileEmail()"
+                />
+                <button
+                  type="button"
+                  class="about-btn about-btn-save"
+                  (click)="saveProfileEmail()"
+                  [disabled]="isUpdatingProfile || !editEmail.trim()"
+                >
+                  Update Email
+                </button>
+              </div>
+            </div>
+
+            <div class="about-divider"></div>
+
+            <!-- Account Details Card -->
+            <div class="about-info-box">
+              <div class="about-info-row">
+                <span class="info-label">Account Status:</span>
+                <span class="info-val info-verified">✓ Verified (Email OTP)</span>
+              </div>
+              <div class="about-info-row">
+                <span class="info-label">User ID:</span>
+                <span class="info-val info-mono">{{ currentUser.id }}</span>
+              </div>
+              <div class="about-info-row">
+                <span class="info-label">Email Service:</span>
+                <span class="info-val">EmailJS Cloud OTP</span>
+              </div>
+              <div class="about-info-row">
+                <span class="info-label">Session:</span>
+                <span class="info-val info-active">● Active & Secure</span>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
   </div>
-
-  <!-- Floating Scroll-to-Bottom Pill with Unread Count -->
-  @if (showScrollToBottomPill) {
-    <button type="button" class="scroll-bottom-pill" (click)="scrollToBottom(true)">
-      <span>↓ {{ unreadCount > 0 ? unreadCount + ' new message' + (unreadCount > 1 ? 's' : '') : 'Latest messages' }}</span>
-    </button>
-  }
-
-  <!-- Typing Indicator -->
-  @if (isTypingIndicatorVisible) {
-    <div class="typing-indicator" aria-live="polite">
-      <div class="typing-content">
-        <span>{{ typingPartnerName }} is typing</span>
-        <div class="typing-dots">
-          <span></span><span></span><span></span>
-        </div>
-      </div>
-    </div>
-  }
-
-  <!-- Replying Banner (WhatsApp Style) -->
-  @if (replyingTo) {
-    <div class="reply-preview-bar">
-      <div class="reply-bar-accent" [class.accent-he]="replyingTo.senderRole === 'he'"
-        [class.accent-she]="replyingTo.senderRole === 'she'"></div>
-      <div class="reply-bar-content">
-        <div class="reply-bar-title">
-          Replying to <strong>{{ replyingTo.senderRole === 'he' ? 'Harry' : 'Elira' }}</strong>
-        </div>
-        <div class="reply-bar-snippet">{{ replyingTo.text }}</div>
-      </div>
-      <button type="button" class="reply-bar-cancel" title="Cancel Reply" (click)="cancelReply()">✕</button>
-    </div>
-  }
-
-  <!-- Editing Message Banner -->
-  @if (editingMessage) {
-    <div class="edit-preview-bar">
-      <div class="edit-bar-icon">✏️</div>
-      <div class="edit-bar-content">
-        <div class="edit-bar-title">{{ editingMessage.isAttachment ? 'Editing photo caption' : 'Editing message' }}</div>
-        <div class="edit-bar-snippet">{{ editingMessage.text || '(No caption)' }}</div>
-      </div>
-      <button type="button" class="reply-bar-cancel" title="Cancel Edit" (click)="cancelEdit()">✕</button>
-    </div>
-  }
-
-  <!-- Composer Form -->
-  <form class="composer" (ngSubmit)="handleComposerSubmit()">
-    <button type="button" class="attach-btn" title="Send picture or file (Encrypted & Saved in Supabase)"
-      (click)="triggerFilePicker()">
-      📎
-    </button>
-
-    <input #fileInput type="file" style="display: none;"
-      accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.7z,.mp3,.mp4,.wav,.mov,.webm"
-      (change)="onFileSelected($event)" />
-
-    <input #messageInputField
-      [placeholder]="editingMessage ? (editingMessage.isAttachment ? 'Edit photo caption…' : 'Edit your message…') : (replyingTo ? 'Type your reply…' : 'Write a message…')"
-      maxlength="4000" autocomplete="off" [(ngModel)]="draftMessage" name="chatDraft" (input)="onMessageInput()" />
-
-    <button type="submit" [title]="editingMessage ? 'Save Edit' : 'Send Message'">
-      {{ editingMessage ? '✓' : '↑' }}
-    </button>
-  </form>
-  <div class="composer-note">
-    {{ editingMessage ? 'Enter to save changes • Esc to cancel' : 'Enter to send • Swipe right to reply • AES-256 encrypted' }}
-  </div>
-</section>
-
-<!-- Attachment Preview Modal before sending -->
-<app-attachment-modal [show]="showPreviewModal" [stagedFile]="stagedFile" [stagedFilePreviewUrl]="stagedFilePreviewUrl"
-  [stagedFileIsImage]="stagedFileIsImage" [stagedFileName]="stagedFileName" [stagedFileMetaText]="stagedFileMetaText"
-  [stagedFileIcon]="stagedFileIcon" [isSending]="isSendingAttachment" [error]="attachmentModalError"
-  (close)="closePreviewModal()" (send)="sendStagedAttachment($event)"></app-attachment-modal>
-
-<!-- Fullscreen Lightbox Image Viewer (with Zoom) -->
-<app-lightbox [show]="showLightbox" [imageUrl]="lightboxUrl" [title]="lightboxTitle"
-  (close)="closeLightbox()" (download)="downloadBlob($event.url, $event.title)"></app-lightbox>
+}

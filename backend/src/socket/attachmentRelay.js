@@ -1,16 +1,16 @@
 /**
- * attachmentRelay.js - Dedicated Attachment & Picture Relay with Supabase Storage Persistence
+ * attachmentRelay.js - Dedicated Attachment & Picture Relay with Multi-User Support
  * 
  * Flow:
  * 1. Chunks are relayed in real-time via WebSockets.
- * 2. On completion ("attachment:complete"), the full encrypted binary/base64 is saved 
- *    permanently in Supabase PostgreSQL (attachments table).
+ * 2. On completion ("attachment:complete"), the full file/attachment is saved
+ *    permanently in database.
  * 3. Ephemeral RAM buffer is freed once transfer finishes or upon recipient ack.
  */
 
-const { saveAttachment } = require("../database/database");
+const { saveDirectMessage } = require("../database/database");
 
-// Active in-memory transfers: Map<id, { meta, chunks, expiresAt, roomId, senderRole }>
+// Active in-memory transfers: Map<id, { meta, chunks, expiresAt, conversationId, senderId }>
 const activeTransfers = new Map();
 
 // Max allowed file size: 25 MB
@@ -31,195 +31,196 @@ setInterval(() => {
 /**
  * Registers attachment relay handlers for an authenticated socket.
  */
-function initAttachmentRelay(io, socket, roomMembers) {
-
+function initAttachmentRelay(io, socket, onlineUsers) {
   function getAuthenticatedContext() {
-    const role = socket.data.role;
-    const roomId = socket.data.roomId || "0202";
-    if (!role || (role !== "he" && role !== "she")) {
+    const userId = socket.data.userId;
+    const conversationId = socket.data.conversationId;
+    if (!userId) {
       return null;
     }
-    return { role, roomId };
+    return { userId, conversationId };
   }
 
   // 1. Start Attachment Transfer
   socket.on("attachment:start", (payload, reply = () => {}) => {
     const ctx = getAuthenticatedContext();
     if (!ctx) {
-      return reply({ ok: false, error: "Unauthorized. Join room first." });
+      return reply({ ok: false, error: "Unauthorized. Please authenticate first." });
     }
 
-    const { id, fileName, fileType, fileSize, totalChunks, isImage, iv, sentAt } = payload || {};
+    const { id, fileName, fileType, fileSize, totalChunks, isImage, conversationId, receiverId } = payload || {};
+    const targetConvId = conversationId || ctx.conversationId;
 
-    if (!id || typeof id !== "string" || !fileName || typeof fileSize !== "number") {
+    if (!id || !fileName || !fileSize || !totalChunks || !targetConvId) {
       return reply({ ok: false, error: "Invalid attachment metadata." });
     }
 
     if (fileSize > MAX_ATTACHMENT_SIZE) {
-      return reply({ ok: false, error: "File exceeds 25 MB limit." });
+      return reply({ ok: false, error: "File exceeds 25 MB maximum allowed size." });
     }
 
-    const validTotalChunks = Math.max(1, parseInt(totalChunks, 10) || 1);
-
+    // Allocate in-memory transfer record
     activeTransfers.set(id, {
       meta: {
         id,
-        fileName: String(fileName).slice(0, 255),
-        fileType: String(fileType || "application/octet-stream").slice(0, 100),
+        fileName,
+        fileType: fileType || "application/octet-stream",
         fileSize,
-        totalChunks: validTotalChunks,
+        totalChunks,
         isImage: Boolean(isImage),
-        iv: String(iv || ""),
-        senderRole: ctx.role,
-        sentAt: Number(sentAt) || Date.now()
+        senderId: ctx.userId,
+        sentAt: Date.now(),
+        caption: payload.caption || ""
       },
-      chunks: new Map(),
-      roomId: ctx.roomId,
-      senderRole: ctx.role,
-      expiresAt: Date.now() + TRANSFER_TTL_MS
+      chunks: new Array(totalChunks),
+      receivedCount: 0,
+      expiresAt: Date.now() + TRANSFER_TTL_MS,
+      conversationId: targetConvId,
+      receiverId
     });
 
-    console.log(`📎 [Attachment Relay] Transfer started: "${fileName}" (${(fileSize / (1024 * 1024)).toFixed(2)} MB) by ${ctx.role.toUpperCase()} in room ${ctx.roomId}.`);
+    console.log(`📎 [Attachment Relay] Started transfer for "${fileName}" (${fileSize} bytes, ${totalChunks} chunks) in conversation ${targetConvId}`);
 
     // Relay metadata to partner in the room
-    socket.to(ctx.roomId).emit("attachment:start", {
+    socket.to(targetConvId).emit("attachment:start", {
       id,
       fileName,
       fileType,
       fileSize,
-      totalChunks: validTotalChunks,
+      totalChunks,
       isImage: Boolean(isImage),
-      iv,
-      senderRole: ctx.role,
-      sentAt: Number(sentAt) || Date.now()
+      senderId: ctx.userId,
+      sentAt: Date.now(),
+      caption: payload.caption || ""
     });
 
-    reply({ ok: true });
+    // Also send directly to receiver if online
+    if (receiverId) {
+      const receiverSocketId = onlineUsers.get(receiverId);
+      if (receiverSocketId && receiverSocketId !== socket.id) {
+        io.to(receiverSocketId).emit("attachment:start", {
+          id,
+          fileName,
+          fileType,
+          fileSize,
+          totalChunks,
+          isImage: Boolean(isImage),
+          senderId: ctx.userId,
+          sentAt: Date.now(),
+          caption: payload.caption || ""
+        });
+      }
+    }
+
+    reply({ ok: true, id });
   });
 
-  // 2. Relay Encrypted Attachment Chunk
+  // 2. Stream Binary Chunk
   socket.on("attachment:chunk", (payload, reply = () => {}) => {
     const ctx = getAuthenticatedContext();
     if (!ctx) return;
 
-    const { id, chunkIndex, totalChunks, data } = payload || {};
-    if (!id || typeof chunkIndex !== "number" || !data) {
-      return;
-    }
-
+    const { id, chunkIndex, totalChunks, data, conversationId } = payload || {};
+    const targetConvId = conversationId || ctx.conversationId;
     const transfer = activeTransfers.get(id);
-    if (transfer && transfer.roomId === ctx.roomId) {
-      transfer.chunks.set(chunkIndex, data);
+
+    if (!transfer || !data) return;
+
+    if (chunkIndex >= 0 && chunkIndex < transfer.chunks.length && !transfer.chunks[chunkIndex]) {
+      transfer.chunks[chunkIndex] = data;
+      transfer.receivedCount++;
       transfer.expiresAt = Date.now() + TRANSFER_TTL_MS;
     }
 
-    // Direct real-time relay to partner
-    socket.to(ctx.roomId).emit("attachment:chunk", {
+    socket.to(targetConvId).emit("attachment:chunk", {
       id,
       chunkIndex,
       totalChunks,
       data
     });
 
-    if (typeof reply === "function") {
-      reply({ ok: true, chunkIndex });
-    }
+    if (typeof reply === "function") reply({ ok: true });
   });
 
-  // 3. Complete Attachment Transfer & Save Permanently to Supabase Database
+  // 3. Complete Attachment Transfer
   socket.on("attachment:complete", async (payload, reply = () => {}) => {
     const ctx = getAuthenticatedContext();
     if (!ctx) return;
 
-    const { id } = payload || {};
-    if (!id) return;
-
+    const { id, conversationId } = payload || {};
+    const targetConvId = conversationId || ctx.conversationId;
     const transfer = activeTransfers.get(id);
-    if (transfer && transfer.roomId === ctx.roomId) {
-      transfer.isComplete = true;
 
-      // Reconstruct the full base64 encoded encrypted payload
-      let fullBase64 = "";
-      for (let i = 0; i < transfer.meta.totalChunks; i++) {
-        const chunk = transfer.chunks.get(i);
-        if (chunk) fullBase64 += chunk;
-      }
+    if (!transfer) {
+      return reply({ ok: false, error: "Transfer record not found or expired." });
+    }
 
-      // Save permanently to Supabase PostgreSQL Database!
-      try {
-        await saveAttachment({
-          id: transfer.meta.id,
-          roomId: transfer.roomId,
-          senderRole: transfer.senderRole,
+    try {
+      const fullBase64 = transfer.chunks.join("");
+      const fullDataUrl = `data:${transfer.meta.fileType};base64,${fullBase64}`;
+
+      await saveDirectMessage({
+        id,
+        conversationId: targetConvId,
+        senderId: ctx.userId,
+        senderEmail: socket.data.email || "",
+        text: transfer.meta.caption || "",
+        isAttachment: true,
+        attachment: {
           fileName: transfer.meta.fileName,
           fileType: transfer.meta.fileType,
           fileSize: transfer.meta.fileSize,
-          totalChunks: transfer.meta.totalChunks,
           isImage: transfer.meta.isImage,
-          iv: transfer.meta.iv,
-          data: fullBase64,
-          createdAt: transfer.meta.sentAt
-        });
-        console.log(`💾 [Supabase Storage] Attachment "${transfer.meta.fileName}" (${id}) permanently stored in database.`);
-      } catch (err) {
-        console.error("❌ Failed to save attachment to database:", err.message);
-      }
+          data: fullDataUrl,
+          caption: transfer.meta.caption || ""
+        },
+        createdAt: transfer.meta.sentAt
+      });
+
+      console.log(`💾 [Attachment Saved] Completed and persisted attachment ${id} (${transfer.meta.fileName}) in database.`);
+    } catch (err) {
+      console.error("❌ Failed to save attachment to database:", err.message);
     }
 
-    // Notify room partner that transfer is complete
-    socket.to(ctx.roomId).emit("attachment:complete", {
+    socket.to(targetConvId).emit("attachment:complete", {
       id,
-      senderRole: ctx.role
+      senderId: ctx.userId
     });
 
-    if (typeof reply === "function") {
-      reply({ ok: true });
-    }
+    reply({ ok: true });
   });
 
-  // 4. Recipient Acknowledges Receipt -> free RAM buffer
+  // 4. Recipient ACK: Free in-memory buffer
   socket.on("attachment:ack", (payload) => {
-    const ctx = getAuthenticatedContext();
-    if (!ctx) return;
-
-    const { id } = payload || {};
-    if (id && activeTransfers.has(id)) {
-      const transfer = activeTransfers.get(id);
-      if (transfer.roomId === ctx.roomId) {
-        activeTransfers.delete(id);
-        console.log(`🧹 [Attachment Relay] Stream RAM buffer freed for attachment ${id}.`);
-      }
-    }
-  });
-
-  // 5. Cancel or Abort Transfer
-  socket.on("attachment:cancel", (payload) => {
-    const ctx = getAuthenticatedContext();
-    if (!ctx) return;
-
     const { id } = payload || {};
     if (id && activeTransfers.has(id)) {
       activeTransfers.delete(id);
-      socket.to(ctx.roomId).emit("attachment:cancelled", { id });
-      console.log(`🚫 [Attachment Relay] Transfer ${id} cancelled and cleaned from RAM.`);
+      console.log(`🧹 [Attachment Relay] Stream RAM buffer freed for attachment ${id}.`);
+    }
+  });
+
+  // 5. Cancel Transfer
+  socket.on("attachment:cancel", (payload) => {
+    const ctx = getAuthenticatedContext();
+    if (!ctx) return;
+    const { id, conversationId } = payload || {};
+    const targetConvId = conversationId || ctx.conversationId;
+    if (id && activeTransfers.has(id)) {
+      activeTransfers.delete(id);
+      socket.to(targetConvId).emit("attachment:cancelled", { id });
     }
   });
 }
 
-function clearRoomAttachments(roomId) {
-  let count = 0;
+function clearConversationAttachments(conversationId) {
   for (const [id, item] of activeTransfers.entries()) {
-    if (item.roomId === roomId) {
+    if (item.conversationId === conversationId) {
       activeTransfers.delete(id);
-      count++;
     }
-  }
-  if (count > 0) {
-    console.log(`🧹 [Attachment Relay] Cleared ${count} active stream buffers for room ${roomId}.`);
   }
 }
 
 module.exports = {
   initAttachmentRelay,
-  clearRoomAttachments
+  clearConversationAttachments
 };

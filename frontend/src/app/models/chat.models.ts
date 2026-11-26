@@ -1,4 +1,22 @@
-export type Role = 'he' | 'she';
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  avatar?: string | null;
+  isOnline?: boolean;
+  lastSeen?: number | null;
+  createdAt?: number;
+}
+
+export interface AuthResponse {
+  ok: boolean;
+  user?: User;
+  token?: string;
+  error?: string;
+  message?: string;
+  email?: string;
+  devOtp?: string;
+}
 
 export interface AttachmentMeta {
   id: string;
@@ -7,8 +25,8 @@ export interface AttachmentMeta {
   fileSize: number;
   totalChunks: number;
   isImage: boolean;
-  iv: string;
-  senderRole: Role;
+  senderId?: string;
+  senderName?: string;
   sentAt: number;
   caption?: string;
 }
@@ -22,39 +40,23 @@ export interface AttachmentState {
   error?: string;
 }
 
-export interface EncryptedPayload {
-  id: string;
-  roomId: string;
-  iv: string;
-  ciphertext: string;
-  senderRole: Role;
-  sentAt: number;
-  seen?: boolean;
-  editedAt?: number;
-  isAttachment?: boolean;
-  attachment?: {
-    meta: AttachmentMeta;
-    data?: string;
-  };
-}
-
 export interface ReplyQuote {
   id: string;
-  senderRole: Role;
+  senderId?: string;
+  senderName?: string;
   text: string;
-}
-
-export interface MessagePayloadData {
-  text: string;
-  replyTo?: ReplyQuote;
 }
 
 export interface DisplayMessage {
   id: string;
-  senderRole?: Role;
+  conversationId?: string;
+  senderId: string;
+  senderEmail?: string;
+  senderName?: string;
   sentAt: number;
   text?: string;
   seen?: boolean;
+  seenAt?: number;
   isSystem?: boolean;
   isAttachment?: boolean;
   attachment?: AttachmentState;
@@ -63,18 +65,17 @@ export interface DisplayMessage {
   editedAt?: number;
 }
 
-export interface JoinRoomResponse {
-  ok: boolean;
-  count?: number;
-  partnerOnline?: boolean;
-  partnerLastSeen?: number | null;
-  myLastSeen?: number | null;
-  history?: EncryptedPayload[];
-  userSettings?: {
-    soundEnabled: boolean;
-    notificationsEnabled: boolean;
+export interface Conversation {
+  conversationId: string;
+  partner: User;
+  lastMessage: {
+    id?: string;
+    text: string;
+    senderId: string;
+    sentAt: number;
+    seen?: boolean;
   };
-  error?: string;
+  unreadCount: number;
 }
 
 export type CallType = 'audio' | 'video';
@@ -82,7 +83,7 @@ export type CallStatus = 'idle' | 'calling' | 'incoming' | 'connected' | 'ended'
 
 export interface ActiveCall {
   callId: string;
-  partnerRole: Role;
+  partnerId: string;
   partnerName: string;
   isVideo: boolean;
   status: CallStatus;

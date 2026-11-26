@@ -15,24 +15,19 @@ import { Subscription } from 'rxjs';
 import { MatSnackBar } from '@angular/material/snack-bar';
 
 import {
-  Role,
+  User,
   DisplayMessage,
-  EncryptedPayload,
   AttachmentMeta,
   ReplyQuote,
-  MessagePayloadData,
-  JoinRoomResponse
+  Conversation
 } from '../../models/chat.models';
-import { CryptoService } from '../../services/crypto.service';
+import { AuthService } from '../../services/auth.service';
 import { SocketService } from '../../services/socket.service';
-import { StorageService } from '../../services/storage.service';
 import { AudioService } from '../../services/audio.service';
 import { WebRtcService } from '../../services/webrtc.service';
-
 import { AttachmentModalComponent } from '../../components/attachment-modal/attachment-modal.component';
 import { LightboxComponent } from '../../components/lightbox/lightbox.component';
 
-const CHUNK_SIZE = 64 * 1024; // 64 KB chunks for socket streaming
 const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB max limit
 
 @Component({
@@ -43,68 +38,44 @@ const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB max limit
   styleUrls: ['./chat-room.component.css']
 })
 export class ChatRoomComponent implements OnInit, OnDestroy {
-  @Input({ required: true }) roomId!: string;
-  @Input({ required: true }) myRole!: Role;
-  @Input({ required: true }) encryptionKey!: CryptoKey;
-  @Input() initialData?: JoinRoomResponse;
-
-  @Output() leave = new EventEmitter<void>();
+  @Input({ required: true }) currentUser!: User;
+  @Output() logout = new EventEmitter<void>();
 
   @ViewChild('messagesContainer') private messagesContainer!: ElementRef<HTMLDivElement>;
   @ViewChild('fileInput') private fileInput!: ElementRef<HTMLInputElement>;
   @ViewChild('messageInputField') private messageInputField!: ElementRef<HTMLInputElement>;
 
-  // Presence & Info
+  // Conversation & Partner State
+  conversations: Conversation[] = [];
+  activeConversation: Conversation | null = null;
+  activePartner: User | null = null;
   isPartnerOnline = false;
   partnerLastSeen: number | null = null;
-  peopleCount = 1;
-  connectionText = 'Connecting…';
 
-  // Unread Tracking & Alerts
-  unreadCount = 0;
-  firstUnreadMessageId: string | null = null;
-  showScrollToBottomPill = false;
-  private readonly originalDocumentTitle = 'QuickChat • Encrypted Room';
-  private titleBlinkInterval: any = null;
+  // Search State
+  searchQuery = '';
+  searchResults: User[] = [];
+  isSearching = false;
 
-  // Message Selection & Deletion
-  isSelectionMode = false;
-  selectedMessageIds = new Set<string>();
+  // Mobile View Toggle: 'sidebar' | 'chat'
+  mobileView: 'sidebar' | 'chat' = 'sidebar';
 
-  // 3-Dot Options Menu & Notification Settings
-  isMenuOpen = false;
-  isSoundEnabled = true;
-  isNotificationsEnabled = true;
-
-  // Chat messages
+  // Messages State
   messages: DisplayMessage[] = [];
-  draftMessage = '';
-
-  // History Pagination (Loads latest 25 messages, loads older on scroll)
-  private allSortedHistory: EncryptedPayload[] = [];
-  loadedHistoryIndex = 0;
-  isLoadingOlderMessages = false;
-  hasMoreOlderMessages = false;
-  readonly PAGE_SIZE = 25;
-
-  // Reply State (WhatsApp Style)
-  replyingTo: ReplyQuote | null = null;
-
-  // Edit State
-  editingMessage: DisplayMessage | null = null;
-
-  // Swipe-to-reply gesture state
-  touchStartX = 0;
-  activeSwipeMsgId: string | null = null;
-  swipeOffset = 0;
-
-  // Typing
-  isTypingIndicatorVisible = false;
-  typingPartnerName = 'Partner';
+  inputMessage = '';
+  isTyping = false;
+  partnerIsTyping = false;
   private typingTimeout: any = null;
-  private isCurrentlyTyping = false;
 
-  // Attachment Staging & Preview Modal
+  // Edit & Reply State
+  editingMessage: DisplayMessage | null = null;
+  replyingTo: DisplayMessage | null = null;
+
+  // Multi-select / Delete State
+  isSelectionMode = false;
+  selectedMessageIds: Set<string> = new Set();
+
+  // Attachments State
   showPreviewModal = false;
   stagedFile: File | null = null;
   stagedFilePreviewUrl: string | null = null;
@@ -114,67 +85,63 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
   stagedFileIcon = '📎';
   isSendingAttachment = false;
   attachmentModalError = '';
+  isDragOver = false;
 
   // Lightbox
   showLightbox = false;
   lightboxUrl = '';
   lightboxTitle = '';
 
-  // Drag & drop
-  isDragOver = false;
+  // Menu Dropdown & Settings
+  isMenuOpen = false;
+  isSoundEnabled = true;
+  isNotificationsEnabled = true;
 
-  // Ephemeral in-flight tracking
-  private inFlightIncoming = new Map<
-    string,
-    {
-      meta: AttachmentMeta;
-      chunks: string[];
-      receivedCount: number;
-      messageRef: DisplayMessage;
-    }
-  >();
-  private ephemeralBlobs = new Map<string, { blobUrl: string; blob: Blob; fileName: string }>();
+  // About / My Profile Modal State
+  showAboutModal = false;
+  aboutTab: 'profile' | 'security' | 'account' = 'profile';
+  editName = '';
+  editEmail = '';
+  editCurrentPassword = '';
+  editNewPassword = '';
+  editConfirmPassword = '';
+  isUpdatingProfile = false;
+  profileFeedback: { type: 'success' | 'error' | ''; text: string } = { type: '', text: '' };
+
+  // Swipe-to-reply on mobile
+  activeSwipeMsgId: string | null = null;
+  swipeStartX = 0;
+  swipeOffset = 0;
 
   private subs = new Subscription();
-  private relativeTimeInterval: any = null;
 
   constructor(
-    private cryptoService: CryptoService,
+    private authService: AuthService,
     private socketService: SocketService,
-    private storageService: StorageService,
     private audioService: AudioService,
-    public webrtcService: WebRtcService,
+    private webrtcService: WebRtcService,
     private snackBar: MatSnackBar
   ) {}
 
-  showWarning(message: string): void {
-    this.snackBar.open(message, 'Close', {
-      duration: 3000,
-      verticalPosition: 'top',
-      horizontalPosition: 'center',
-      panelClass: ['warning-snackbar']
-    });
-  }
-
-  ngOnInit(): void {
-    // 1. Initialize settings from database (via initialData or fallback query)
-    if (this.initialData?.userSettings) {
-      this.isSoundEnabled = this.initialData.userSettings.soundEnabled !== false;
-      this.isNotificationsEnabled = this.initialData.userSettings.notificationsEnabled !== false;
-      this.audioService.setSoundEnabled(this.isSoundEnabled);
-      try {
-        localStorage.setItem('qc_sound_enabled', this.isSoundEnabled ? 'true' : 'false');
-        localStorage.setItem('qc_notifications_enabled', this.isNotificationsEnabled ? 'true' : 'false');
-      } catch {}
-    } else {
-      this.isSoundEnabled = this.audioService.isSoundEnabled();
-      try {
-        const savedNotif = localStorage.getItem('qc_notifications_enabled');
-        this.isNotificationsEnabled = savedNotif !== 'false';
-      } catch {
-        this.isNotificationsEnabled = true;
+  async ngOnInit(): Promise<void> {
+    // 0. Load cached notification & sound settings from localStorage
+    try {
+      const savedSound = localStorage.getItem('qc_sound_enabled');
+      if (savedSound !== null) {
+        this.isSoundEnabled = savedSound !== 'false';
       }
+      const savedNotif = localStorage.getItem('qc_notifications_enabled');
+      if (savedNotif !== null) {
+        this.isNotificationsEnabled = savedNotif !== 'false';
+      }
+      this.audioService.setSoundEnabled(this.isSoundEnabled);
+    } catch {}
 
+    // Authenticate socket with backend
+    if (this.authService.token && this.currentUser) {
+      await this.socketService.authenticate(this.authService.token, this.currentUser.id);
+      
+      // Fetch permanent user settings from database
       this.socketService.getUserSettings().then((res) => {
         if (res?.ok && res.settings) {
           this.isSoundEnabled = res.settings.soundEnabled !== false;
@@ -188,998 +155,409 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
       });
     }
 
-    this.setupSocketSubscriptions();
+    // Load initial conversations
+    await this.loadConversations();
 
-    if (this.initialData) {
-      this.partnerLastSeen = this.initialData.partnerLastSeen ? Number(this.initialData.partnerLastSeen) : null;
-      this.updatePresenceUI(this.initialData.count || 1, Boolean(this.initialData.partnerOnline));
-      this.loadAndDecryptHistory(this.initialData.history || []);
-    }
-
-    // Mark unread partner messages as seen
-    this.socketService.markSeen();
-
-    setTimeout(() => {
-      this.messageInputField?.nativeElement?.focus();
-      this.scrollToBottom();
-    }, 100);
-
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
-    }
-
-    this.relativeTimeInterval = setInterval(() => {
-      if (!this.isPartnerOnline && this.partnerLastSeen) {
-        this.updatePresenceText();
-      }
-    }, 30000);
+    // Setup Socket.IO Event Listeners
+    this.setupSocketListeners();
   }
 
   ngOnDestroy(): void {
     this.subs.unsubscribe();
-    this.stopTitleAlert();
-    if (this.relativeTimeInterval) clearInterval(this.relativeTimeInterval);
-    this.clearAllBlobs();
-  }
-
-  @HostListener('window:focus')
-  onWindowFocus(): void {
-    this.stopTitleAlert();
-    this.socketService.markSeen();
-  }
-
-  @HostListener('document:visibilitychange')
-  onVisibilityChange(): void {
-    if (!document.hidden) {
-      this.stopTitleAlert();
-      this.socketService.markSeen();
-    }
+    if (this.typingTimeout) clearTimeout(this.typingTimeout);
   }
 
   // -------------------------------------------------------------
-  // Keyboard & Clipboard Listeners
+  // Socket.IO Real-Time Handlers
   // -------------------------------------------------------------
-  @HostListener('document:keydown', ['$event'])
-  handleKeyboardEvent(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      if (this.isMenuOpen) this.closeMenu();
-      if (this.showLightbox) this.closeLightbox();
-      if (this.showPreviewModal) this.closePreviewModal();
-      if (this.editingMessage) this.cancelEdit();
-      if (this.replyingTo) this.cancelReply();
-    }
-  }
+  private setupSocketListeners(): void {
+    // 1. Incoming Real-Time Chat Message
+    this.subs.add(
+      this.socketService.chatMessage$.subscribe((msg) => {
+        if (!msg) return;
 
-  @HostListener('document:click', ['$event'])
-  @HostListener('document:touchstart', ['$event'])
-  handleOutsideInteraction(event: Event): void {
-    if (!this.isMenuOpen) return;
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    // If the tap or click was inside the dropdown menu or on the 3-dot button, don't close here
-    if (target.closest('.chat-menu-dropdown') || target.closest('.menu-action-btn')) {
-      return;
-    }
-    this.closeMenu();
-  }
-
-  @HostListener('document:paste', ['$event'])
-  handlePasteEvent(event: ClipboardEvent): void {
-    const items = event.clipboardData?.items;
-    if (!items) return;
-
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].kind === 'file') {
-        const file = items[i].getAsFile();
-        if (file) {
-          this.handleFileSelection(file);
-          break;
+        // If message belongs to active conversation
+        if (this.activeConversation && msg.conversationId === this.activeConversation.conversationId) {
+          if (!this.messages.some((m) => m.id === msg.id)) {
+            this.messages.push(msg);
+            this.scrollToBottom();
+            this.socketService.markSeen(msg.conversationId);
+          }
         }
-      }
-    }
+
+        // Play chime and update conversation preview
+        if (msg.senderId !== this.currentUser.id) {
+          if (this.isSoundEnabled) this.audioService.playMessageChime();
+          this.updateConversationLastMessage(msg.conversationId!, msg.text || 'Message', msg.senderId, msg.sentAt);
+        }
+      })
+    );
+
+    // 2. Incoming Real-Time Image / Attachment
+    this.subs.add(
+      this.socketService.chatImage$.subscribe((msg) => {
+        if (!msg) return;
+
+        if (this.activeConversation && msg.conversationId === this.activeConversation.conversationId) {
+          if (!this.messages.some((m) => m.id === msg.id)) {
+            this.messages.push(msg);
+            this.scrollToBottom();
+            this.socketService.markSeen(msg.conversationId);
+          }
+        }
+
+        if (msg.senderId !== this.currentUser.id) {
+          if (this.isSoundEnabled) this.audioService.playMessageChime();
+          this.updateConversationLastMessage(msg.conversationId!, '📷 Photo', msg.senderId, msg.sentAt);
+        }
+      })
+    );
+
+    // 3. User Presence (Online / Offline)
+    this.subs.add(
+      this.socketService.userPresence$.subscribe(({ userId, isOnline, lastSeen }) => {
+        if (this.activePartner && this.activePartner.id === userId) {
+          this.isPartnerOnline = isOnline;
+          if (lastSeen) this.partnerLastSeen = lastSeen;
+        }
+
+        // Update in conversation list
+        const conv = this.conversations.find((c) => c.partner.id === userId);
+        if (conv) {
+          conv.partner.isOnline = isOnline;
+          if (lastSeen) conv.partner.lastSeen = lastSeen;
+        }
+      })
+    );
+
+    // 4. Conversation Updated / Push Notification
+    this.subs.add(
+      this.socketService.conversationUpdated$.subscribe(({ conversationId, lastMessage }) => {
+        this.updateConversationLastMessage(
+          conversationId,
+          lastMessage.text,
+          lastMessage.senderId,
+          lastMessage.sentAt
+        );
+      })
+    );
+
+    // 5. Messages Read / Seen Receipts
+    this.subs.add(
+      this.socketService.messagesSeen$.subscribe(({ conversationId, seenBy, seenAt }) => {
+        if (this.activeConversation && conversationId === this.activeConversation.conversationId) {
+          if (seenBy !== this.currentUser.id) {
+            this.messages.forEach((m) => {
+              if (m.senderId === this.currentUser.id) {
+                m.seen = true;
+                m.seenAt = seenAt;
+              }
+            });
+          }
+        }
+      })
+    );
+
+    // 6. Typing Indicators
+    this.subs.add(
+      this.socketService.typing$.subscribe(({ conversationId, userId }) => {
+        if (this.activeConversation && conversationId === this.activeConversation.conversationId) {
+          if (userId !== this.currentUser.id) {
+            this.partnerIsTyping = true;
+          }
+        }
+      })
+    );
+
+    this.subs.add(
+      this.socketService.stopTyping$.subscribe(({ conversationId, userId }) => {
+        if (this.activeConversation && conversationId === this.activeConversation.conversationId) {
+          if (userId !== this.currentUser.id) {
+            this.partnerIsTyping = false;
+          }
+        }
+      })
+    );
+
+    // 7. Message Edited
+    this.subs.add(
+      this.socketService.messageEdited$.subscribe(({ id, text, editedAt }) => {
+        const msg = this.messages.find((m) => m.id === id);
+        if (msg) {
+          msg.text = text;
+          msg.isEdited = true;
+          msg.editedAt = editedAt;
+        }
+      })
+    );
+
+    // 8. Messages Deleted
+    this.subs.add(
+      this.socketService.messagesDeleted$.subscribe(({ messageIds }) => {
+        const idSet = new Set(messageIds);
+        this.messages = this.messages.filter((m) => !idSet.has(m.id));
+      })
+    );
+
+    // 9. Chat Cleared
+    this.subs.add(
+      this.socketService.chatCleared$.subscribe(({ conversationId }) => {
+        if (this.activeConversation && conversationId === this.activeConversation.conversationId) {
+          this.messages = [];
+        }
+      })
+    );
+
+    // 10. User Profile Updated in Real Time
+    this.subs.add(
+      this.socketService.profileUpdated$.subscribe(({ userId, name, avatar }) => {
+        if (this.activePartner && this.activePartner.id === userId) {
+          if (name) this.activePartner.name = name;
+          this.activePartner.avatar = avatar;
+        }
+        const conv = this.conversations.find((c) => c.partner.id === userId);
+        if (conv) {
+          if (name) conv.partner.name = name;
+          conv.partner.avatar = avatar;
+        }
+      })
+    );
   }
 
   // -------------------------------------------------------------
-  // Chat History Decryption & Synchronization with 25-Message Pagination
+  // Conversation & User Search Methods
   // -------------------------------------------------------------
-  private async decryptSingleMessage(msg: EncryptedPayload): Promise<DisplayMessage | null> {
+  async loadConversations(): Promise<void> {
     try {
-      if (msg.isAttachment) {
-        const att = msg.attachment;
-        const attData = att?.data || (msg as any).data || '';
-        const caption = (msg as any).caption || att?.meta?.caption || msg.ciphertext || '';
-        const meta: AttachmentMeta = att?.meta || {
-          id: msg.id,
-          fileName: 'image.jpg',
-          fileType: 'image/jpeg',
-          fileSize: 0,
-          totalChunks: 1,
-          isImage: true,
-          iv: '',
-          senderRole: msg.senderRole || this.myRole,
-          sentAt: Number(msg.sentAt) || Date.now(),
-          caption: caption || undefined
-        };
-
-        // If attachment data is already a Data URL (clean unencrypted image)
-        let blobUrl = attData;
-
-        // If it was encrypted with IV and not a Data URL, attempt decrypt fallback
-        if (attData && meta.iv && !attData.startsWith('data:')) {
-          try {
-            const bytes = this.cryptoService.base64ToBytes(attData);
-            const decrypted = await this.cryptoService.decryptBuffer(
-              bytes.buffer,
-              meta.iv,
-              this.encryptionKey!
-            );
-            const blob = new Blob([decrypted], { type: meta.fileType });
-            blobUrl = URL.createObjectURL(blob);
-          } catch (e) {
-            console.warn('Fallback decryption notice:', e);
-          }
-        }
-
-        return {
-          id: msg.id,
-          senderRole: msg.senderRole,
-          sentAt: Number(msg.sentAt) || Date.now(),
-          seen: msg.seen,
-          text: caption || undefined,
-          isAttachment: true,
-          attachment: {
-            meta,
-            progress: 100,
-            statusText: 'Saved in Supabase',
-            isComplete: true,
-            blobUrl: blobUrl || ''
-          }
-        } as DisplayMessage;
-      }
-
-      const decrypted = await this.cryptoService.decryptMessage(msg, this.encryptionKey!);
-      return {
-        id: msg.id,
-        senderRole: msg.senderRole,
-        sentAt: Number(msg.sentAt) || Date.now(),
-        text: decrypted.text,
-        replyTo: decrypted.replyTo,
-        seen: msg.seen,
-        isEdited: Boolean(msg.editedAt),
-        editedAt: msg.editedAt ? Number(msg.editedAt) : undefined
-      } as DisplayMessage;
-    } catch {
-      return null;
+      this.conversations = await this.authService.getConversations();
+    } catch (e) {
+      console.error('Failed to load conversations:', e);
     }
   }
 
-  private async loadAndDecryptHistory(serverMsgs: EncryptedPayload[]): Promise<void> {
-    if (!this.encryptionKey) return;
-
-    const localMsgs = this.storageService.getLocalMessages();
-    const combined: EncryptedPayload[] = [...localMsgs];
-
-    for (const sm of serverMsgs) {
-      const existing = combined.find(
-        m => (m.id && sm.id && m.id === sm.id) ||
-             (m.ciphertext && sm.ciphertext && m.ciphertext.trim() !== '' && m.ciphertext === sm.ciphertext)
-      );
-      if (existing) {
-        existing.seen = Boolean(existing.seen || sm.seen);
-        existing.sentAt = Number(sm.sentAt) || Number(existing.sentAt) || Date.now();
-        existing.id = sm.id || existing.id;
-        existing.editedAt = sm.editedAt ? Number(sm.editedAt) : existing.editedAt;
-        if (sm.attachment) existing.attachment = sm.attachment;
-        if (sm.isAttachment) existing.isAttachment = true;
-        this.storageService.saveLocalMessage(existing);
-      } else {
-        const item: EncryptedPayload = {
-          ...sm,
-          sentAt: Number(sm.sentAt) || Date.now(),
-          seen: Boolean(sm.seen),
-          editedAt: sm.editedAt ? Number(sm.editedAt) : undefined
-        };
-        combined.push(item);
-        this.storageService.saveLocalMessage(item);
-      }
-    }
-
-    combined.sort((a, b) => (Number(a.sentAt) || 0) - (Number(b.sentAt) || 0));
-    this.allSortedHistory = combined;
-
-    // Load only the latest 25 messages on initial join for blazing-fast opening
-    let initialBatch: EncryptedPayload[] = [];
-    if (combined.length > this.PAGE_SIZE) {
-      this.loadedHistoryIndex = combined.length - this.PAGE_SIZE;
-      initialBatch = combined.slice(this.loadedHistoryIndex);
-      this.hasMoreOlderMessages = true;
-    } else {
-      this.loadedHistoryIndex = 0;
-      initialBatch = combined;
-      this.hasMoreOlderMessages = false;
-    }
-
-    const decryptedList = await Promise.all(
-      initialBatch.map(msg => this.decryptSingleMessage(msg))
-    );
-
-    this.messages = decryptedList.filter(m => m !== null) as DisplayMessage[];
-
-    // Track unread messages on opening chat
-    const unreadMsgs = this.messages.filter(m => m.senderRole !== this.myRole && !m.seen);
-    if (unreadMsgs.length > 0) {
-      this.firstUnreadMessageId = unreadMsgs[0].id;
-      this.unreadCount = unreadMsgs.length;
-    }
-
-    setTimeout(() => this.scrollToBottom(true), 60);
-  }
-
-  async loadOlderMessages(): Promise<void> {
-    if (this.isLoadingOlderMessages || !this.hasMoreOlderMessages || this.loadedHistoryIndex <= 0) {
+  async onSearchInput(): Promise<void> {
+    const q = this.searchQuery.trim();
+    if (!q) {
+      this.searchResults = [];
       return;
     }
 
-    this.isLoadingOlderMessages = true;
-    const container = this.messagesContainer?.nativeElement;
-    const prevScrollHeight = container ? container.scrollHeight : 0;
-    const prevScrollTop = container ? container.scrollTop : 0;
-
-    const nextIndex = Math.max(0, this.loadedHistoryIndex - this.PAGE_SIZE);
-    const olderBatch = this.allSortedHistory.slice(nextIndex, this.loadedHistoryIndex);
-    this.loadedHistoryIndex = nextIndex;
-    this.hasMoreOlderMessages = this.loadedHistoryIndex > 0;
-
-    const decryptedList = await Promise.all(
-      olderBatch.map(msg => this.decryptSingleMessage(msg))
-    );
-    const validOlder = decryptedList.filter(m => m !== null) as DisplayMessage[];
-
-    this.messages = [...validOlder, ...this.messages];
-
-    setTimeout(() => {
-      if (container) {
-        const newScrollHeight = container.scrollHeight;
-        container.scrollTop = newScrollHeight - prevScrollHeight + prevScrollTop;
-      }
-      this.isLoadingOlderMessages = false;
-    }, 60);
-  }
-
-  onMessagesScroll(event: Event): void {
-    const el = event.target as HTMLElement;
-    if (!el) return;
-
-    if (el.scrollTop <= 80 && this.hasMoreOlderMessages && !this.isLoadingOlderMessages) {
-      this.loadOlderMessages();
-    }
-
-    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-    if (isNearBottom) {
-      this.showScrollToBottomPill = false;
-      if (document.hasFocus()) {
-        this.socketService.markSeen();
-      }
+    this.isSearching = true;
+    try {
+      this.searchResults = await this.authService.searchUsers(q);
+    } catch (e) {
+      this.searchResults = [];
+    } finally {
+      this.isSearching = false;
     }
   }
 
-  // -------------------------------------------------------------
-  // Messaging & Editing & Replying
-  // -------------------------------------------------------------
-  async handleComposerSubmit(): Promise<void> {
-    if (this.editingMessage) {
-      await this.saveEditedMessage();
+  clearSearch(): void {
+    this.searchQuery = '';
+    this.searchResults = [];
+  }
+
+  /**
+   * Start or open a conversation with selected user
+   */
+  async selectUserToChat(user: User): Promise<void> {
+    this.clearSearch();
+
+    // Deterministic conversation ID for two users: user1Id___user2Id (alphabetical sort)
+    const convId = [this.currentUser.id, user.id].sort().join('___');
+
+    let conv = this.conversations.find((c) => c.conversationId === convId);
+    if (!conv) {
+      conv = {
+        conversationId: convId,
+        partner: user,
+        lastMessage: {
+          text: 'Start a conversation',
+          senderId: '',
+          sentAt: Date.now()
+        },
+        unreadCount: 0
+      };
+      this.conversations.unshift(conv);
+    }
+
+    await this.openConversation(conv);
+  }
+
+  async openConversation(conv: Conversation): Promise<void> {
+    this.activeConversation = conv;
+    this.activePartner = conv.partner;
+    this.isPartnerOnline = Boolean(conv.partner.isOnline);
+    this.partnerLastSeen = conv.partner.lastSeen || null;
+    conv.unreadCount = 0;
+
+    // Switch view to chat on mobile
+    this.mobileView = 'chat';
+
+    // Join conversation socket room
+    const res = await this.socketService.joinConversation(conv.conversationId, conv.partner.id);
+    if (res && res.messages) {
+      this.messages = res.messages;
+      this.isPartnerOnline = res.partnerOnline !== undefined ? res.partnerOnline : this.isPartnerOnline;
     } else {
-      await this.sendMessage();
+      // Fallback: fetch via REST
+      this.messages = await this.authService.getConversationMessages(conv.conversationId);
     }
+
+    this.scrollToBottom();
+  }
+
+  backToSidebar(): void {
+    this.mobileView = 'sidebar';
+  }
+
+  private updateConversationLastMessage(
+    conversationId: string,
+    text: string,
+    senderId: string,
+    sentAt: number
+  ): void {
+    const conv = this.conversations.find((c) => c.conversationId === conversationId);
+    if (conv) {
+      conv.lastMessage = {
+        text,
+        senderId,
+        sentAt
+      };
+      if (this.activeConversation?.conversationId !== conversationId && senderId !== this.currentUser.id) {
+        conv.unreadCount += 1;
+      }
+      // Move to top of conversations list
+      this.conversations = [conv, ...this.conversations.filter((c) => c.conversationId !== conversationId)];
+    } else {
+      this.loadConversations();
+    }
+  }
+
+  // -------------------------------------------------------------
+  // Message Sending & Input Handlers
+  // -------------------------------------------------------------
+  onMessageInput(): void {
+    if (!this.activeConversation) return;
+
+    if (!this.isTyping) {
+      this.isTyping = true;
+      this.socketService.sendTyping(this.activeConversation.conversationId);
+    }
+
+    if (this.typingTimeout) clearTimeout(this.typingTimeout);
+    this.typingTimeout = setTimeout(() => {
+      this.isTyping = false;
+      if (this.activeConversation) {
+        this.socketService.sendStopTyping(this.activeConversation.conversationId);
+      }
+    }, 2500);
   }
 
   async sendMessage(): Promise<void> {
-    const text = this.draftMessage.trim();
-    if (!text || !this.encryptionKey || !this.myRole) return;
+    const text = this.inputMessage.trim();
+    if (!text || !this.activeConversation || !this.activePartner) return;
 
-    this.draftMessage = '';
+    // Editing an existing message
+    if (this.editingMessage) {
+      const msgId = this.editingMessage.id;
+      this.editingMessage.text = text;
+      this.editingMessage.isEdited = true;
+      this.editingMessage.editedAt = Date.now();
 
-    if (this.isCurrentlyTyping) {
-      this.isCurrentlyTyping = false;
-      clearTimeout(this.typingTimeout);
-      this.socketService.sendTyping(false);
-    }
-
-    const replySnapshot = this.replyingTo ? { ...this.replyingTo } : undefined;
-    this.replyingTo = null;
-    this.firstUnreadMessageId = null;
-    this.unreadCount = 0;
-
-    try {
-      const payloadData: MessagePayloadData = {
-        text,
-        replyTo: replySnapshot
-      };
-
-      const encrypted = await this.cryptoService.encryptMessage(payloadData, this.encryptionKey);
-      const sentAt = Date.now();
-      const id = crypto.randomUUID ? crypto.randomUUID() : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-      const msgObj: EncryptedPayload = {
-        id,
-        roomId: this.roomId || '0202',
-        iv: encrypted.iv,
-        ciphertext: encrypted.ciphertext,
-        senderRole: this.myRole,
-        sentAt,
-        seen: false
-      };
-
-      // Push locally immediately
-      this.messages.push({
-        id,
-        senderRole: this.myRole,
-        sentAt,
-        text,
-        replyTo: replySnapshot,
-        seen: false
+      await this.socketService.editChatMessage({
+        id: msgId,
+        conversationId: this.activeConversation.conversationId,
+        newText: text
       });
-      this.storageService.saveLocalMessage(msgObj);
-      this.scrollToBottom();
 
-      this.socketService.sendChatMessage(msgObj);
-    } catch (err) {
-      console.error('Send message error:', err);
-      this.addSystemNote('Failed to encrypt message.');
+      this.cancelEdit();
+      this.inputMessage = '';
+      return;
     }
-  }
 
-  async saveEditedMessage(): Promise<void> {
-    const newText = this.draftMessage.trim();
-    const msg = this.editingMessage;
-    if (!msg || !this.myRole) return;
+    const convId = this.activeConversation.conversationId;
+    const sentAt = Date.now();
+    const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    if (!msg.isAttachment && !newText) return;
-
-    const editedAt = Date.now();
-
-    try {
-      if (msg.isAttachment) {
-        // Caption update for photo attachment
-        msg.text = newText || undefined;
-        if (msg.attachment?.meta) {
-          msg.attachment.meta.caption = newText || undefined;
+    const replyToData = this.replyingTo
+      ? {
+          id: this.replyingTo.id,
+          senderId: this.replyingTo.senderId,
+          senderName: this.replyingTo.senderName || (this.replyingTo.senderId === this.currentUser.id ? this.currentUser.name : this.activePartner.name),
+          text: this.replyingTo.text || 'Attachment'
         }
-        msg.isEdited = true;
-        msg.editedAt = editedAt;
+      : undefined;
 
-        // Update local storage
-        const localList = this.storageService.getLocalMessages();
-        const localMsg = localList.find(m => m.id === msg.id);
-        if (localMsg) {
-          localMsg.ciphertext = newText;
-          localMsg.editedAt = editedAt;
-          if (localMsg.attachment?.meta) {
-            localMsg.attachment.meta.caption = newText;
-          }
-          this.storageService.saveLocalMessage(localMsg);
-        }
-
-        // Reset edit state
-        this.editingMessage = null;
-        this.draftMessage = '';
-
-        // Emit edit to server
-        const payload: EncryptedPayload = {
-          id: msg.id,
-          roomId: this.roomId || '0202',
-          iv: '',
-          ciphertext: newText,
-          senderRole: this.myRole,
-          sentAt: msg.sentAt,
-          editedAt,
-          isAttachment: true
-        };
-        await this.socketService.editChatMessage(payload);
-        return;
-      }
-
-      // Regular text message
-      if (!this.encryptionKey) return;
-      const payloadData: MessagePayloadData = {
-        text: newText,
-        replyTo: msg.replyTo
-      };
-
-      const encrypted = await this.cryptoService.encryptMessage(payloadData, this.encryptionKey);
-
-      const editedPayload: EncryptedPayload = {
-        id: msg.id,
-        roomId: this.roomId || '0202',
-        iv: encrypted.iv,
-        ciphertext: encrypted.ciphertext,
-        senderRole: this.myRole,
-        sentAt: msg.sentAt,
-        editedAt
-      };
-
-      // Update message in local view
-      msg.text = newText;
-      msg.isEdited = true;
-      msg.editedAt = editedAt;
-      this.storageService.saveLocalMessage(editedPayload);
-
-      // Reset edit state
-      this.editingMessage = null;
-      this.draftMessage = '';
-
-      // Emit edit to server
-      await this.socketService.editChatMessage(editedPayload);
-    } catch (err) {
-      console.error('Failed to save edited message:', err);
-      this.addSystemNote('Could not update edited message.');
-    }
-  }
-
-  startEdit(msg: DisplayMessage): void {
-    if (msg.senderRole !== this.myRole || msg.isSystem) return;
-    this.cancelReply();
-    this.editingMessage = msg;
-    this.draftMessage = msg.text || '';
-    setTimeout(() => this.messageInputField?.nativeElement?.focus(), 50);
-  }
-
-  cancelEdit(): void {
-    this.editingMessage = null;
-    this.draftMessage = '';
-  }
-
-  // -------------------------------------------------------------
-  // Swipe Right to Reply (WhatsApp Style)
-  // -------------------------------------------------------------
-  onTouchStart(event: TouchEvent, msg: DisplayMessage): void {
-    if (msg.isSystem) return;
-    this.touchStartX = event.touches[0].clientX;
-    this.activeSwipeMsgId = msg.id;
-    this.swipeOffset = 0;
-  }
-
-  onTouchMove(event: TouchEvent, msg: DisplayMessage): void {
-    if (this.activeSwipeMsgId !== msg.id) return;
-    const currentX = event.touches[0].clientX;
-    const deltaX = currentX - this.touchStartX;
-    if (deltaX > 0) {
-      this.swipeOffset = Math.min(deltaX * 0.75, 75);
-    }
-  }
-
-  onTouchEnd(event: TouchEvent, msg: DisplayMessage): void {
-    if (this.activeSwipeMsgId !== msg.id) return;
-    if (this.swipeOffset >= 45) {
-      if ('vibrate' in navigator) navigator.vibrate(30);
-      this.setReplyTo(msg);
-    }
-    this.swipeOffset = 0;
-    this.activeSwipeMsgId = null;
-  }
-
-  setReplyTo(msg: DisplayMessage): void {
-    this.cancelEdit();
-    let snippet = msg.text || '';
-    if (msg.isAttachment) {
-      snippet = msg.attachment?.meta.isImage ? '🖼️ Photo' : `📎 ${msg.attachment?.meta.fileName || 'Attachment'}`;
-    } else if (snippet.length > 80) {
-      snippet = snippet.slice(0, 80) + '…';
-    }
-
-    this.replyingTo = {
-      id: msg.id,
-      senderRole: msg.senderRole || this.myRole,
-      text: snippet
+    const newMsg: DisplayMessage = {
+      id,
+      conversationId: convId,
+      senderId: this.currentUser.id,
+      senderEmail: this.currentUser.email,
+      senderName: this.currentUser.name,
+      sentAt,
+      text,
+      replyTo: replyToData,
+      seen: false
     };
 
-    setTimeout(() => this.messageInputField?.nativeElement?.focus(), 50);
+    this.messages.push(newMsg);
+    this.inputMessage = '';
+    this.cancelReply();
+    this.scrollToBottom();
+
+    // Update conversation sidebar preview
+    this.updateConversationLastMessage(convId, text, this.currentUser.id, sentAt);
+
+    // Send via socket
+    await this.socketService.sendChatMessage({
+      conversationId: convId,
+      receiverId: this.activePartner.id,
+      text,
+      replyTo: replyToData,
+      id,
+      sentAt
+    });
+  }
+
+  onKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      this.sendMessage();
+    }
+  }
+
+  // -------------------------------------------------------------
+  // Reply & Edit Message
+  // -------------------------------------------------------------
+  setReplyTo(msg: DisplayMessage): void {
+    this.replyingTo = msg;
+    this.editingMessage = null;
+    this.focusInput();
   }
 
   cancelReply(): void {
     this.replyingTo = null;
   }
 
-  scrollToMessage(msgId: string): void {
-    const el = document.getElementById(`msg-${msgId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      el.classList.add('highlight-bubble');
-      setTimeout(() => el.classList.remove('highlight-bubble'), 1400);
-    }
+  startEdit(msg: DisplayMessage): void {
+    if (msg.senderId !== this.currentUser.id) return;
+    this.editingMessage = msg;
+    this.replyingTo = null;
+    this.inputMessage = msg.text || '';
+    this.focusInput();
   }
 
-  onMessageInput(): void {
-    const hasText = this.draftMessage.trim().length > 0;
-    if (hasText) {
-      if (!this.isCurrentlyTyping) {
-        this.isCurrentlyTyping = true;
-        this.socketService.sendTyping(true);
-      }
-      clearTimeout(this.typingTimeout);
-      this.typingTimeout = setTimeout(() => {
-        this.isCurrentlyTyping = false;
-        this.socketService.sendTyping(false);
-      }, 2500);
-    } else {
-      if (this.isCurrentlyTyping) {
-        this.isCurrentlyTyping = false;
-        clearTimeout(this.typingTimeout);
-        this.socketService.sendTyping(false);
-      }
-    }
+  cancelEdit(): void {
+    this.editingMessage = null;
+    this.inputMessage = '';
   }
 
   // -------------------------------------------------------------
-  // Calling Action
+  // Multi-Select & Delete Messages
   // -------------------------------------------------------------
-  startCall(type: 'audio' | 'video'): void {
-    if (!this.isPartnerOnline) {
-      const partner = this.myRole === 'he' ? 'Elira' : 'Harry';
-      this.showWarning(`${partner} is offline right now. Cannot start call.`);
-      return;
-    }
-    const partnerRole = this.myRole === 'he' ? 'she' : 'he';
-    this.webrtcService.startCall(partnerRole, type === 'video');
-  }
-
-  // -------------------------------------------------------------
-  // Socket Subscriptions
-  // -------------------------------------------------------------
-  private setupSocketSubscriptions(): void {
-    // 1. Reconnect
-    this.subs.add(
-      this.socketService.connect$.subscribe(() => {
-        if (this.encryptionKey && this.myRole && this.roomId) {
-          this.socketService.joinRoom(this.roomId, this.myRole).then(() => {
-            console.log('Reconnected to room seamlessly.');
-            this.socketService.markSeen();
-          });
-        }
-      })
-    );
-
-    // 2. Incoming Chat Message
-    this.subs.add(
-      this.socketService.chatMessage$.subscribe(async payload => {
-        if (!this.encryptionKey) return;
-        try {
-          const decrypted = await this.cryptoService.decryptMessage(payload, this.encryptionKey);
-          const sentAt = Number(payload.sentAt) || Date.now();
-
-          this.messages.push({
-            id: payload.id,
-            senderRole: payload.senderRole,
-            sentAt,
-            text: decrypted.text,
-            replyTo: decrypted.replyTo,
-            seen: false
-          });
-
-          this.storageService.saveLocalMessage({ ...payload, sentAt });
-          this.isTypingIndicatorVisible = false;
-
-          // Sound chime
-          this.audioService.playMessageChime();
-
-          // Unread tracking & Notifications
-          this.handleIncomingNotification(payload.senderRole, decrypted.text, payload.id);
-        } catch (err) {
-          console.warn('Failed to decrypt incoming message:', err);
-        }
-      })
-    );
-
-    // 2b. Incoming Direct Image Message (Instant WhatsApp Style)
-    this.subs.add(
-      this.socketService.chatImage$.subscribe((payload) => {
-        if (!payload || !payload.id) return;
-        if (this.messages.some(m => m.id === payload.id)) return;
-
-        const sentAt = Number(payload.sentAt) || Date.now();
-        const caption = typeof payload.caption === 'string' ? payload.caption.trim() : '';
-
-        this.messages.push({
-          id: payload.id,
-          senderRole: payload.senderRole,
-          sentAt,
-          text: caption || undefined,
-          isAttachment: true,
-          seen: false,
-          attachment: {
-            meta: {
-              id: payload.id,
-              fileName: payload.fileName || 'image.jpg',
-              fileType: payload.fileType || 'image/jpeg',
-              fileSize: payload.fileSize || 0,
-              totalChunks: 1,
-              isImage: true,
-              iv: '',
-              senderRole: payload.senderRole,
-              sentAt,
-              caption
-            },
-            progress: 100,
-            statusText: 'Received',
-            isComplete: true,
-            blobUrl: payload.data
-          }
-        });
-
-        // Also save into local cache for instant reload
-        this.storageService.saveLocalMessage({
-          id: payload.id,
-          roomId: payload.roomId || this.roomId,
-          iv: '',
-          ciphertext: caption,
-          senderRole: payload.senderRole,
-          sentAt,
-          seen: false,
-          isAttachment: true,
-          attachment: {
-            meta: {
-              id: payload.id,
-              fileName: payload.fileName || 'image.jpg',
-              fileType: payload.fileType || 'image/jpeg',
-              fileSize: payload.fileSize || 0,
-              totalChunks: 1,
-              isImage: true,
-              iv: '',
-              senderRole: payload.senderRole,
-              sentAt,
-              caption
-            },
-            data: payload.data
-          }
-        });
-
-        this.isTypingIndicatorVisible = false;
-
-        // Sound chime
-        this.audioService.playMessageChime();
-
-        // Unread tracking & Notifications
-        this.handleIncomingNotification(payload.senderRole, caption || 'Photo', payload.id);
-      })
-    );
-
-    // 3. Message Edited by Partner
-    this.subs.add(
-      this.socketService.messageEdited$.subscribe(async payload => {
-        const existing = this.messages.find(m => m.id === payload.id);
-        if (existing) {
-          try {
-            if (existing.isAttachment) {
-              // Partner edited photo caption
-              let newCaption = payload.ciphertext || '';
-              if (payload.iv && this.encryptionKey) {
-                try {
-                  const decrypted = await this.cryptoService.decryptMessage(payload, this.encryptionKey);
-                  newCaption = decrypted.text;
-                } catch {
-                  newCaption = payload.ciphertext || '';
-                }
-              }
-              const trimmed = newCaption.trim();
-              existing.text = trimmed ? trimmed : undefined;
-              if (existing.attachment?.meta) {
-                existing.attachment.meta.caption = existing.text;
-              }
-              existing.isEdited = true;
-              existing.editedAt = Number(payload.editedAt) || Date.now();
-
-              // Update in local cache
-              const localMsg = this.storageService.getLocalMessages().find(m => m.id === payload.id);
-              if (localMsg) {
-                localMsg.ciphertext = trimmed;
-                localMsg.editedAt = existing.editedAt;
-                if (localMsg.attachment?.meta) {
-                  localMsg.attachment.meta.caption = trimmed;
-                }
-                this.storageService.saveLocalMessage(localMsg);
-              }
-            } else {
-              if (!this.encryptionKey) return;
-              const decrypted = await this.cryptoService.decryptMessage(payload, this.encryptionKey);
-              existing.text = decrypted.text;
-              if (decrypted.replyTo) existing.replyTo = decrypted.replyTo;
-              existing.isEdited = true;
-              existing.editedAt = Number(payload.editedAt) || Date.now();
-              this.storageService.saveLocalMessage(payload);
-            }
-          } catch (err) {
-            console.warn('Failed to handle edited message:', err);
-          }
-        }
-      })
-    );
-
-    // 4. Messages Seen Receipt
-    this.subs.add(
-      this.socketService.messagesSeen$.subscribe(({ seenBy }) => {
-        if (seenBy !== this.myRole) {
-          this.messages.forEach(m => {
-            if (m.senderRole === this.myRole && !m.seen) {
-              m.seen = true;
-            }
-          });
-          if (this.myRole) this.storageService.updateLocalMessagesSeen(this.myRole);
-        }
-      })
-    );
-
-    // 5. Partner Presence & Count
-    this.subs.add(
-      this.socketService.userStatus$.subscribe(({ role, isOnline, lastSeen }) => {
-        if (role !== this.myRole) {
-          this.isPartnerOnline = Boolean(isOnline);
-          if (lastSeen) this.partnerLastSeen = Number(lastSeen);
-          this.updatePresenceUI(isOnline ? 2 : 1, isOnline);
-          if (isOnline) this.socketService.markSeen();
-        }
-      })
-    );
-
-    this.subs.add(
-      this.socketService.roomCount$.subscribe(count => {
-        this.updatePresenceUI(count, count === 2);
-      })
-    );
-
-    // 6. Typing Indicator
-    this.subs.add(
-      this.socketService.typing$.subscribe(({ role, isTyping }) => {
-        if (role !== this.myRole) {
-          this.typingPartnerName = role === 'he' ? 'Harry' : 'Elira';
-          this.isTypingIndicatorVisible = Boolean(isTyping);
-          if (isTyping) this.scrollToBottom();
-        }
-      })
-    );
-
-    // 8. Chat Cleared
-    this.subs.add(
-      this.socketService.chatCleared$.subscribe(() => {
-        this.storageService.clearLocalMessages();
-        this.clearAllBlobs();
-        this.messages = [];
-        this.allSortedHistory = [];
-        this.loadedHistoryIndex = 0;
-        this.hasMoreOlderMessages = false;
-        this.isLoadingOlderMessages = false;
-        this.firstUnreadMessageId = null;
-        this.unreadCount = 0;
-        this.cancelSelection();
-        this.addSystemNote('Your partner cleared the chat history.');
-      })
-    );
-
-    // 8b. Messages Deleted
-    this.subs.add(
-      this.socketService.messagesDeleted$.subscribe(({ messageIds }) => {
-        this.handleMessagesDeleted(messageIds);
-      })
-    );
-
-    // 9. Attachment Start (Incoming)
-    this.subs.add(
-      this.socketService.attachmentStart$.subscribe(meta => {
-        const msgRef: DisplayMessage = {
-          id: meta.id,
-          senderRole: meta.senderRole,
-          sentAt: meta.sentAt,
-          isAttachment: true,
-          attachment: {
-            meta,
-            progress: 0,
-            statusText: 'Receiving & Decrypting…',
-            isComplete: false
-          }
-        };
-
-        this.messages.push(msgRef);
-        this.inFlightIncoming.set(meta.id, {
-          meta,
-          chunks: new Array(meta.totalChunks),
-          receivedCount: 0,
-          messageRef: msgRef
-        });
-
-        this.scrollToBottom();
-      })
-    );
-
-    // 10. Attachment Chunk (Incoming)
-    this.subs.add(
-      this.socketService.attachmentChunk$.subscribe(({ id, chunkIndex, totalChunks, data }) => {
-        const item = this.inFlightIncoming.get(id);
-        if (!item) return;
-
-        item.chunks[chunkIndex] = data;
-        item.receivedCount++;
-
-        const pct = Math.round((item.receivedCount / totalChunks) * 100);
-        if (item.messageRef.attachment) {
-          item.messageRef.attachment.progress = pct;
-        }
-      })
-    );
-
-    // 11. Attachment Complete (Incoming)
-    this.subs.add(
-      this.socketService.attachmentComplete$.subscribe(async ({ id }) => {
-        const item = this.inFlightIncoming.get(id);
-        if (!item || !this.encryptionKey) return;
-
-        const { meta, chunks, messageRef } = item;
-        if (messageRef.attachment) {
-          messageRef.attachment.statusText = 'Decrypting…';
-        }
-
-        try {
-          let totalByteLength = 0;
-          const decodedChunks = chunks.map(c => {
-            const bytes = this.cryptoService.base64ToBytes(c);
-            totalByteLength += bytes.length;
-            return bytes;
-          });
-
-          const fullEncryptedBuffer = new Uint8Array(totalByteLength);
-          let offset = 0;
-          for (const ch of decodedChunks) {
-            fullEncryptedBuffer.set(ch, offset);
-            offset += ch.length;
-          }
-
-          const decrypted = await this.cryptoService.decryptBuffer(
-            fullEncryptedBuffer.buffer,
-            meta.iv,
-            this.encryptionKey
-          );
-
-          const blob = new Blob([decrypted], { type: meta.fileType });
-          const blobUrl = URL.createObjectURL(blob);
-
-          this.ephemeralBlobs.set(id, { blobUrl, blob, fileName: meta.fileName });
-          this.storageService.storeInBrowserCache(id, blob, meta.fileName, meta.fileType);
-
-          if (messageRef.attachment) {
-            messageRef.attachment.isComplete = true;
-            messageRef.attachment.blobUrl = blobUrl;
-            messageRef.attachment.progress = 100;
-          }
-
-          // Acknowledge to server so server frees in-memory RAM buffer
-          this.socketService.ackAttachment(id);
-
-          // Notification sound & alert
-          this.audioService.playMessageChime();
-          this.handleIncomingNotification(meta.senderRole, meta.fileName || 'Attachment', id);
-
-          this.inFlightIncoming.delete(id);
-        } catch (err) {
-          console.error('Failed to decrypt received attachment:', err);
-          if (messageRef.attachment) {
-            messageRef.attachment.error = 'Decryption error';
-          }
-          this.inFlightIncoming.delete(id);
-        }
-      })
-    );
-
-    // 12. Attachment Cancelled
-    this.subs.add(
-      this.socketService.attachmentCancelled$.subscribe(({ id }) => {
-        const item = this.inFlightIncoming.get(id);
-        if (item && item.messageRef.attachment) {
-          item.messageRef.attachment.error = 'Cancelled by partner';
-          this.inFlightIncoming.delete(id);
-        }
-      })
-    );
-  }
-
-  // -------------------------------------------------------------
-  // Clear Chat History & Leave
-  // -------------------------------------------------------------
-  clearChat(): void {
-    const snackRef = this.snackBar.open(
-      '⚠️ Permanently delete all chat history in this room?',
-      'CLEAR ALL',
-      {
-        duration: 6000,
-        verticalPosition: 'top',
-        horizontalPosition: 'center',
-        panelClass: ['warning-snackbar', 'danger-snackbar']
-      }
-    );
-
-    snackRef.onAction().subscribe(async () => {
-      const res = await this.socketService.clearRoom();
-      if (res?.ok) {
-        this.storageService.clearLocalMessages();
-        this.clearAllBlobs();
-        this.messages = [];
-        this.allSortedHistory = [];
-        this.loadedHistoryIndex = 0;
-        this.hasMoreOlderMessages = false;
-        this.isLoadingOlderMessages = false;
-        this.firstUnreadMessageId = null;
-        this.unreadCount = 0;
-        this.cancelSelection();
-        this.addSystemNote('Chat history was cleared.');
-        this.showWarning('Chat history has been cleared permanently.');
-      }
-    });
-  }
-
-  // -------------------------------------------------------------
-  // Unread Tracking & Title Alert Helpers
-  // -------------------------------------------------------------
-  private handleIncomingNotification(senderRole: Role, text?: string, messageId?: string): void {
-    const senderName = senderRole === 'he' ? 'Harry' : 'Elira';
-    const isDocHidden = document.hidden || !document.hasFocus();
-    const container = this.messagesContainer?.nativeElement;
-    const isScrolledUp = container ? (container.scrollHeight - container.scrollTop - container.clientHeight > 150) : false;
-
-    if (isDocHidden || isScrolledUp) {
-      this.unreadCount++;
-      if (!this.firstUnreadMessageId && messageId) {
-        this.firstUnreadMessageId = messageId;
-      }
-      if (isScrolledUp) {
-        this.showScrollToBottomPill = true;
-      }
-      if (isDocHidden && this.isNotificationsEnabled) {
-        this.startTitleAlert(senderName);
-        if ('Notification' in window && Notification.permission === 'granted') {
-          try {
-            new Notification(`New message from ${senderName}`, {
-              body: text || 'New encrypted message',
-              icon: '/favicon.ico'
-            });
-          } catch {}
-        }
-      }
-    } else {
-      this.scrollToBottom();
-      this.socketService.markSeen();
-    }
-  }
-
-  private startTitleAlert(senderName: string): void {
-    if (this.titleBlinkInterval) clearInterval(this.titleBlinkInterval);
-    let toggle = false;
-    this.titleBlinkInterval = setInterval(() => {
-      document.title = toggle ? `💬 (${this.unreadCount}) New message!` : `QuickChat • ${senderName}`;
-      toggle = !toggle;
-    }, 1200);
-  }
-
-  private stopTitleAlert(): void {
-    if (this.titleBlinkInterval) {
-      clearInterval(this.titleBlinkInterval);
-      this.titleBlinkInterval = null;
-    }
-    document.title = this.originalDocumentTitle;
-  }
-
-  // -------------------------------------------------------------
-  // Message Selection & Deletion Handlers
-  // -------------------------------------------------------------
-  toggleSelectionMode(): void {
-    this.isSelectionMode = !this.isSelectionMode;
-    if (!this.isSelectionMode) {
-      this.selectedMessageIds.clear();
-    }
-  }
-
   toggleMessageSelection(msgId: string, event?: Event): void {
-    if (event) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
+    if (event) event.stopPropagation();
     if (this.selectedMessageIds.has(msgId)) {
       this.selectedMessageIds.delete(msgId);
       if (this.selectedMessageIds.size === 0) {
@@ -1196,12 +574,7 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
   }
 
   selectAllMessages(): void {
-    this.isSelectionMode = true;
-    this.messages.forEach(m => {
-      if (!m.isSystem) {
-        this.selectedMessageIds.add(m.id);
-      }
-    });
+    this.selectedMessageIds = new Set(this.messages.map((m) => m.id));
   }
 
   cancelSelection(): void {
@@ -1209,183 +582,28 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
     this.selectedMessageIds.clear();
   }
 
-  confirmDeleteSingleMessage(msg: DisplayMessage, event?: Event): void {
-    if (event) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    const snackRef = this.snackBar.open(
-      'Delete this message?',
-      'DELETE',
-      {
-        duration: 4000,
-        verticalPosition: 'top',
-        horizontalPosition: 'center',
-        panelClass: ['warning-snackbar', 'danger-snackbar']
-      }
-    );
+  async deleteSelectedMessages(): Promise<void> {
+    if (this.selectedMessageIds.size === 0 || !this.activeConversation) return;
 
-    snackRef.onAction().subscribe(async () => {
-      await this.executeDeleteMessages([msg.id]);
-    });
+    const idsToDelete = Array.from(this.selectedMessageIds);
+    this.messages = this.messages.filter((m) => !this.selectedMessageIds.has(m.id));
+    this.cancelSelection();
+
+    await this.socketService.deleteMessages(this.activeConversation.conversationId, idsToDelete);
   }
 
-  deleteSelectedMessages(): void {
-    if (this.selectedMessageIds.size === 0) return;
-    const ids = Array.from(this.selectedMessageIds);
-    const count = ids.length;
-
-    const snackRef = this.snackBar.open(
-      `Delete ${count} selected message${count > 1 ? 's' : ''}?`,
-      'DELETE ALL',
-      {
-        duration: 5000,
-        verticalPosition: 'top',
-        horizontalPosition: 'center',
-        panelClass: ['warning-snackbar', 'danger-snackbar']
-      }
-    );
-
-    snackRef.onAction().subscribe(async () => {
-      await this.executeDeleteMessages(ids);
-    });
-  }
-
-  async executeDeleteMessages(ids: string[]): Promise<void> {
-    const res = await this.socketService.deleteMessages(ids);
-    if (res?.ok) {
-      this.handleMessagesDeleted(ids);
-      this.showWarning(`${ids.length} message${ids.length > 1 ? 's' : ''} deleted.`);
-    } else {
-      this.showWarning('Could not delete messages.');
-    }
-  }
-
-  private handleMessagesDeleted(ids: string[]): void {
-    const idSet = new Set(ids);
-    this.messages = this.messages.filter(m => !idSet.has(m.id));
-    this.allSortedHistory = this.allSortedHistory.filter(m => !idSet.has(m.id));
-    this.storageService.deleteLocalMessages(ids);
-
-    ids.forEach(id => {
-      const ep = this.ephemeralBlobs.get(id);
-      if (ep) {
-        URL.revokeObjectURL(ep.blobUrl);
-        this.ephemeralBlobs.delete(id);
-      }
-      this.selectedMessageIds.delete(id);
-    });
-
-    if (this.selectedMessageIds.size === 0) {
-      this.isSelectionMode = false;
-    }
-  }
-
-  leaveRoom(): void {
-    this.leave.emit();
-  }
-
-  // -------------------------------------------------------------
-  // 3-Dot Options Menu & Notification Toggles
-  // -------------------------------------------------------------
-  toggleMenu(event?: Event): void {
+  async confirmDeleteSingleMessage(msg: DisplayMessage, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    this.isMenuOpen = !this.isMenuOpen;
-  }
+    if (!this.activeConversation) return;
 
-  closeMenu(): void {
-    this.isMenuOpen = false;
-  }
-
-  onMenuSelectMessages(): void {
-    this.closeMenu();
-    this.toggleSelectionMode();
-  }
-
-  onMenuToggleSound(): void {
-    this.isSoundEnabled = this.audioService.toggleSound();
-    try {
-      localStorage.setItem('qc_sound_enabled', this.isSoundEnabled ? 'true' : 'false');
-    } catch {}
-
-    // Persist permanently in database
-    this.socketService.updateUserSettings({ soundEnabled: this.isSoundEnabled });
-
-    this.snackBar.open(
-      this.isSoundEnabled ? '🔔 Notification sound turned ON (Saved in DB)' : '🔕 Notification sound MUTED (Saved in DB)',
-      'OK',
-      { duration: 2500, verticalPosition: 'top', horizontalPosition: 'center' }
-    );
-  }
-
-  async onMenuToggleNotifications(): Promise<void> {
-    if (!this.isNotificationsEnabled) {
-      if ('Notification' in window) {
-        if (Notification.permission === 'default') {
-          const perm = await Notification.requestPermission();
-          if (perm !== 'granted') {
-            this.snackBar.open('⚠️ Browser notification permission denied', 'OK', {
-              duration: 3000,
-              verticalPosition: 'top',
-              horizontalPosition: 'center'
-            });
-            return;
-          }
-        } else if (Notification.permission === 'denied') {
-          this.snackBar.open('⚠️ Notifications blocked in browser settings', 'OK', {
-            duration: 3000,
-            verticalPosition: 'top',
-            horizontalPosition: 'center'
-          });
-          return;
-        }
-      }
-      this.isNotificationsEnabled = true;
-      try {
-        localStorage.setItem('qc_notifications_enabled', 'true');
-      } catch {}
-
-      // Persist permanently in database
-      this.socketService.updateUserSettings({ notificationsEnabled: true });
-
-      this.snackBar.open('💬 Notifications turned ON (Saved in DB)', 'OK', {
-        duration: 2500,
-        verticalPosition: 'top',
-        horizontalPosition: 'center'
-      });
-    } else {
-      this.isNotificationsEnabled = false;
-      try {
-        localStorage.setItem('qc_notifications_enabled', 'false');
-      } catch {}
-      this.stopTitleAlert();
-
-      // Persist permanently in database
-      this.socketService.updateUserSettings({ notificationsEnabled: false });
-
-      this.snackBar.open('🔕 Notifications MUTED (Saved in DB)', 'OK', {
-        duration: 2500,
-        verticalPosition: 'top',
-        horizontalPosition: 'center'
-      });
-    }
-  }
-
-  onMenuClearChat(): void {
-    this.closeMenu();
-    this.clearChat();
-  }
-
-  onMenuLeaveRoom(): void {
-    this.closeMenu();
-    this.leaveRoom();
+    this.messages = this.messages.filter((m) => m.id !== msg.id);
+    await this.socketService.deleteMessages(this.activeConversation.conversationId, [msg.id]);
   }
 
   // -------------------------------------------------------------
-  // Ephemeral Attachments UI & Handlers
+  // Attachments & Original Quality Image Sending
   // -------------------------------------------------------------
-  triggerFilePicker(): void {
-    this.fileInput.nativeElement.value = '';
+  triggerFileInput(): void {
     this.fileInput.nativeElement.click();
   }
 
@@ -1399,7 +617,7 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
 
   handleFileSelection(file: File): void {
     if (file.size > MAX_FILE_SIZE) {
-      this.showWarning(`⚠️ File is too large (${this.formatBytes(file.size)}). Max allowed is 25 MB.`);
+      this.showWarning(`File is too large (${this.formatBytes(file.size)}). Max allowed is 25 MB.`);
       return;
     }
 
@@ -1429,188 +647,79 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
     this.isSendingAttachment = false;
   }
 
+  /**
+   * Send uncompressed original image/file
+   */
   async sendStagedAttachment(caption: string = ''): Promise<void> {
     const file = this.stagedFile;
-    if (!file || !this.myRole) return;
+    if (!file || !this.activeConversation || !this.activePartner) return;
 
-    const trimmedCaption = (caption || '').trim();
     this.isSendingAttachment = true;
+    const convId = this.activeConversation.conversationId;
+    const trimmedCaption = (caption || '').trim();
+    const fileName = file.name;
+    const fileType = file.type || 'application/octet-stream';
+    const fileSize = file.size;
+    const isImage = this.stagedFileIsImage || file.type.startsWith('image/');
+    const sentAt = Date.now();
+    const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
-      const fileSize = file.size;
-      const fileName = file.name;
-      const fileType = file.type || 'application/octet-stream';
-      const isImage = this.stagedFileIsImage || file.type.startsWith('image/');
-      const sentAt = Date.now();
-      const id = crypto.randomUUID ? crypto.randomUUID() : `att-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-      // Direct WhatsApp-Style Image Sending (Saved permanently in Supabase, renders directly in chat with caption)
-      if (isImage) {
-        const dataUrl = await this.readImageAsDataUrl(file);
-        this.closePreviewModal();
-
-        const msgItem: DisplayMessage = {
-          id,
-          senderRole: this.myRole,
-          sentAt,
-          text: trimmedCaption || undefined,
-          isAttachment: true,
-          attachment: {
-            meta: {
-              id,
-              fileName,
-              fileType,
-              fileSize,
-              totalChunks: 1,
-              isImage: true,
-              iv: '',
-              senderRole: this.myRole,
-              sentAt,
-              caption: trimmedCaption
-            },
-            progress: 100,
-            statusText: 'Sent',
-            isComplete: true,
-            blobUrl: dataUrl
-          }
-        };
-
-        this.messages.push(msgItem);
-        this.scrollToBottom();
-
-        // Save locally for instant reload
-        this.storageService.saveLocalMessage({
-          id,
-          roomId: this.roomId,
-          iv: '',
-          ciphertext: trimmedCaption,
-          senderRole: this.myRole,
-          sentAt,
-          seen: false,
-          isAttachment: true,
-          attachment: {
-            meta: msgItem.attachment!.meta,
-            data: dataUrl
-          }
-        });
-
-        await this.socketService.sendImageMessage({
-          id,
-          roomId: this.roomId,
-          fileName,
-          fileType,
-          fileSize,
-          senderRole: this.myRole,
-          sentAt,
-          data: dataUrl,
-          caption: trimmedCaption
-        });
-
-        this.isSendingAttachment = false;
-        return;
-      }
-
-      if (!this.encryptionKey) return;
-      const fileBuffer = await file.arrayBuffer();
-
-      // 1. Encrypt raw binary file data with AES-256-GCM
-      const encrypted = await this.cryptoService.encryptBuffer(fileBuffer, this.encryptionKey);
-      const ciphertextBytes = new Uint8Array(encrypted.ciphertext);
-      const totalBytes = ciphertextBytes.byteLength;
-      const totalChunks = Math.ceil(totalBytes / CHUNK_SIZE);
-
-      // Keep ephemeral blob in memory for sender
-      const localBlob = new Blob([fileBuffer], { type: fileType });
-      const localBlobUrl = URL.createObjectURL(localBlob);
-      this.ephemeralBlobs.set(id, { blobUrl: localBlobUrl, blob: localBlob, fileName });
-      this.storageService.storeInBrowserCache(id, localBlob, fileName, fileType);
-
+      // 100% Original Lossless Data URL
+      const dataUrl = await this.readImageAsDataUrl(file);
       this.closePreviewModal();
 
-      const meta: AttachmentMeta = {
+      const newMsg: DisplayMessage = {
         id,
+        conversationId: convId,
+        senderId: this.currentUser.id,
+        senderEmail: this.currentUser.email,
+        senderName: this.currentUser.name,
+        sentAt,
+        text: trimmedCaption || undefined,
+        isAttachment: true,
+        attachment: {
+          meta: {
+            id,
+            fileName,
+            fileType,
+            fileSize,
+            totalChunks: 1,
+            isImage,
+            senderId: this.currentUser.id,
+            sentAt,
+            caption: trimmedCaption
+          },
+          progress: 100,
+          statusText: 'Sent',
+          isComplete: true,
+          blobUrl: dataUrl
+        }
+      };
+
+      this.messages.push(newMsg);
+      this.scrollToBottom();
+      this.updateConversationLastMessage(convId, isImage ? '📷 Photo' : '📎 ' + fileName, this.currentUser.id, sentAt);
+
+      await this.socketService.sendImageMessage({
+        conversationId: convId,
+        receiverId: this.activePartner.id,
         fileName,
         fileType,
         fileSize,
-        totalChunks,
-        isImage,
-        iv: encrypted.iv,
-        senderRole: this.myRole,
-        sentAt
-      };
-
-      const msgItem: DisplayMessage = {
+        data: dataUrl,
+        caption: trimmedCaption,
         id,
-        senderRole: this.myRole,
-        sentAt,
-        isAttachment: true,
-        attachment: {
-          meta,
-          progress: 0,
-          statusText: 'Encrypting & Sending…',
-          isComplete: false,
-          blobUrl: localBlobUrl
-        }
-      };
-
-      this.messages.push(msgItem);
-      this.scrollToBottom();
-
-      // 2. Start Transfer on Socket
-      const ack = await this.socketService.startAttachment(meta);
-      if (!ack?.ok) {
-        if (msgItem.attachment) msgItem.attachment.error = 'Transfer rejected';
-        return;
-      }
-
-      // 3. Stream Chunks Sequentially
-      for (let i = 0; i < totalChunks; i++) {
-        const start = i * CHUNK_SIZE;
-        const end = Math.min(start + CHUNK_SIZE, totalBytes);
-        const chunkSlice = ciphertextBytes.subarray(start, end);
-
-        let binary = '';
-        const len = chunkSlice.byteLength;
-        for (let b = 0; b < len; b++) {
-          binary += String.fromCharCode(chunkSlice[b]);
-        }
-        const chunkBase64 = btoa(binary);
-
-        this.socketService.sendAttachmentChunk({
-          id,
-          chunkIndex: i,
-          totalChunks,
-          data: chunkBase64
-        });
-
-        const pct = Math.round(((i + 1) / totalChunks) * 100);
-        if (msgItem.attachment) {
-          msgItem.attachment.progress = pct;
-        }
-
-        if (i % 4 === 0) {
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      // 4. Complete Transfer
-      await this.socketService.completeAttachment(id);
-      if (msgItem.attachment) {
-        msgItem.attachment.isComplete = true;
-        msgItem.attachment.progress = 100;
-      }
-      this.scrollToBottom();
+        sentAt
+      });
     } catch (err: any) {
       console.error('Attachment send error:', err);
-      this.showWarning('Failed to encrypt and send file: ' + (err.message || err));
+      this.showWarning('Failed to send attachment: ' + (err.message || err));
     } finally {
       this.isSendingAttachment = false;
     }
   }
 
-  /**
-   * Reads picture as 100% original, lossless Data URL without downscaling or compression.
-   */
   private readImageAsDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1618,6 +727,25 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
       reader.onerror = (err) => reject(err);
       reader.readAsDataURL(file);
     });
+  }
+
+  // -------------------------------------------------------------
+  // WebRTC Audio / Video Calling
+  // -------------------------------------------------------------
+  startCall(callType: 'audio' | 'video'): void {
+    if (!this.activePartner || !this.activeConversation) return;
+
+    if (!this.isPartnerOnline) {
+      this.showWarning(`${this.activePartner.name} is currently offline.`);
+      return;
+    }
+
+    this.webrtcService.startCall(
+      this.activePartner.id,
+      this.activePartner.name,
+      this.activeConversation.conversationId,
+      callType === 'video'
+    );
   }
 
   // -------------------------------------------------------------
@@ -1647,174 +775,397 @@ export class ChatRoomComponent implements OnInit, OnDestroy {
     }, 100);
   }
 
-  private clearAllBlobs(): void {
-    this.ephemeralBlobs.forEach(item => {
-      if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
-    });
-    this.ephemeralBlobs.clear();
-    this.storageService.clearBrowserCache();
-  }
-
   // -------------------------------------------------------------
-  // Drag and Drop
+  // Menu Actions
   // -------------------------------------------------------------
-  onDragOver(event: DragEvent): void {
-    event.preventDefault();
-    this.isDragOver = true;
+  toggleMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    this.isMenuOpen = !this.isMenuOpen;
   }
 
-  onDragLeave(event: DragEvent): void {
-    event.preventDefault();
-    this.isDragOver = false;
+  closeMenu(): void {
+    this.isMenuOpen = false;
   }
 
-  onDrop(event: DragEvent): void {
-    event.preventDefault();
-    this.isDragOver = false;
-
-    const file = event.dataTransfer?.files?.[0];
-    if (file) {
-      this.handleFileSelection(file);
+  onMenuSelectMessages(): void {
+    this.isSelectionMode = !this.isSelectionMode;
+    if (!this.isSelectionMode) {
+      this.selectedMessageIds.clear();
     }
+    this.closeMenu();
   }
 
-  // -------------------------------------------------------------
-  // UI Helpers & Formatters
-  // -------------------------------------------------------------
-  private addSystemNote(text: string): void {
-    this.messages.push({
-      id: `sys-${Date.now()}-${Math.random()}`,
-      sentAt: Date.now(),
-      text,
-      isSystem: true
-    });
-    this.scrollToBottom();
+  onMenuToggleSound(): void {
+    this.closeMenu();
+    this.isSoundEnabled = !this.isSoundEnabled;
+    this.audioService.setSoundEnabled(this.isSoundEnabled);
+    try {
+      localStorage.setItem('qc_sound_enabled', this.isSoundEnabled ? 'true' : 'false');
+    } catch {}
+
+    // Persist permanently in database
+    this.socketService.updateUserSettings({ soundEnabled: this.isSoundEnabled });
+
+    this.snackBar.open(
+      this.isSoundEnabled ? '🔔 Notification sound turned ON (Saved in DB)' : '🔕 Notification sound MUTED (Saved in DB)',
+      'OK',
+      { duration: 2500, verticalPosition: 'top', horizontalPosition: 'center' }
+    );
   }
 
-  private updatePresenceUI(count: number, partnerOnline: boolean): void {
-    this.peopleCount = count;
-    this.isPartnerOnline = partnerOnline;
-    this.updatePresenceText();
-  }
-
-  private updatePresenceText(): void {
-  if (this.isPartnerOnline) {
-    this.connectionText = 'Online';
-  } else if (this.partnerLastSeen) {
-    this.connectionText = `Last seen ${this.formatLastSeen(this.partnerLastSeen)}`;
-  } else {
-    this.connectionText = 'Offline';
-  }
-}
-
-  public scrollToBottom(instant = false): void {
-    this.showScrollToBottomPill = false;
-    setTimeout(() => {
-      if (this.messagesContainer?.nativeElement) {
-        if (instant) {
-          this.messagesContainer.nativeElement.scrollTop = this.messagesContainer.nativeElement.scrollHeight;
-        } else {
-          try {
-            this.messagesContainer.nativeElement.scrollTo({
-              top: this.messagesContainer.nativeElement.scrollHeight,
-              behavior: 'smooth'
+  async onMenuToggleNotifications(): Promise<void> {
+    this.closeMenu();
+    if (!this.isNotificationsEnabled) {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'default') {
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            this.snackBar.open('⚠️ Browser notification permission denied', 'OK', {
+              duration: 3000,
+              verticalPosition: 'top',
+              horizontalPosition: 'center'
             });
-          } catch {
-            this.messagesContainer.nativeElement.scrollTop = this.messagesContainer.nativeElement.scrollHeight;
+            return;
           }
+        } else if (Notification.permission === 'denied') {
+          this.snackBar.open('⚠️ Notifications blocked in browser settings', 'OK', {
+            duration: 3000,
+            verticalPosition: 'top',
+            horizontalPosition: 'center'
+          });
+          return;
         }
       }
-    }, 20);
-  }
-
-  formatMessageDateTime(input: number): string {
-    const date = new Date(input);
-    const now = new Date();
-    const isToday = date.toDateString() === now.toDateString();
-
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-    const isYesterday = date.toDateString() === yesterday.toDateString();
-
-    const timeStr = this.formatTime12h(date);
-
-    if (isToday) return `Today, ${timeStr}`;
-    if (isYesterday) return `Yesterday, ${timeStr}`;
-
-    const isSameYear = date.getFullYear() === now.getFullYear();
-    const dateStr = date.toLocaleDateString([], {
-      month: 'short',
-      day: 'numeric',
-      ...(isSameYear ? {} : { year: 'numeric' })
-    });
-
-    return `${dateStr}, ${timeStr}`;
-  }
-
-  formatFullDateTime(input: number): string {
-    return new Date(input).toLocaleString([], {
-      dateStyle: 'full',
-      timeStyle: 'medium'
-    });
-  }
-
-  formatLastSeen(input: number | null): string {
-    if (!input) return 'offline';
-    const date = new Date(input);
-    const now = new Date();
-    const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
-
-    if (diffSec < 60) return 'just now';
-    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-
-    const isToday = date.toDateString() === now.toDateString();
-    const timeStr = this.formatTime12h(date);
-
-    if (isToday) return `today at ${timeStr}`;
-
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-    if (date.toDateString() === yesterday.toDateString()) {
-      return `yesterday at ${timeStr}`;
     }
 
-    const isSameYear = date.getFullYear() === now.getFullYear();
-    const dateStr = date.toLocaleDateString([], {
-      month: 'short',
-      day: 'numeric',
-      ...(isSameYear ? {} : { year: 'numeric' })
-    });
+    this.isNotificationsEnabled = !this.isNotificationsEnabled;
+    try {
+      localStorage.setItem('qc_notifications_enabled', this.isNotificationsEnabled ? 'true' : 'false');
+    } catch {}
 
-    return `${dateStr} at ${timeStr}`;
+    // Persist permanently in database
+    this.socketService.updateUserSettings({ notificationsEnabled: this.isNotificationsEnabled });
+
+    this.snackBar.open(
+      this.isNotificationsEnabled ? '🔔 Notifications turned ON (Saved in DB)' : '🔕 Notifications MUTED (Saved in DB)',
+      'OK',
+      { duration: 2500, verticalPosition: 'top', horizontalPosition: 'center' }
+    );
   }
 
-  private formatTime12h(date: Date): string {
-    let hours = date.getHours();
-    const minutes = date.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    hours = hours % 12 || 12;
-    return `${hours.toString().padStart(2, '0')}:${minutes} ${ampm}`;
+  onMenuClearChat(): void {
+    this.closeMenu();
+    if (!this.activeConversation) return;
+
+    const snackRef = this.snackBar.open(
+      '⚠️ Permanently delete all chat history in this conversation?',
+      'CLEAR ALL',
+      {
+        duration: 6000,
+        verticalPosition: 'top',
+        horizontalPosition: 'center',
+        panelClass: ['warning-snackbar', 'danger-snackbar']
+      }
+    );
+
+    snackRef.onAction().subscribe(async () => {
+      if (!this.activeConversation) return;
+      const res = await this.socketService.clearChat(this.activeConversation.conversationId);
+      if (res?.ok) {
+        this.messages = [];
+        this.cancelSelection();
+        this.snackBar.open('Chat history has been cleared permanently.', 'OK', {
+          duration: 3000,
+          verticalPosition: 'top',
+          horizontalPosition: 'center'
+        });
+      }
+    });
+  }
+
+  onSignOut(): void {
+    this.authService.logout();
+    this.logout.emit();
+  }
+
+  // -------------------------------------------------------------
+  // Swipe to reply (Mobile touch handlers)
+  // -------------------------------------------------------------
+  onTouchStart(event: TouchEvent, msg: DisplayMessage): void {
+    if (this.isSelectionMode) return;
+    this.activeSwipeMsgId = msg.id;
+    this.swipeStartX = event.touches[0].clientX;
+    this.swipeOffset = 0;
+  }
+
+  onTouchMove(event: TouchEvent, msg: DisplayMessage): void {
+    if (this.isSelectionMode || this.activeSwipeMsgId !== msg.id) return;
+    const diff = event.touches[0].clientX - this.swipeStartX;
+    if (diff > 0 && diff < 80) {
+      this.swipeOffset = diff;
+    }
+  }
+
+  onTouchEnd(event: TouchEvent, msg: DisplayMessage): void {
+    if (this.swipeOffset > 45) {
+      this.setReplyTo(msg);
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(25);
+      }
+    }
+    this.activeSwipeMsgId = null;
+    this.swipeOffset = 0;
+  }
+
+  // -------------------------------------------------------------
+  // Helpers
+  // -------------------------------------------------------------
+  private scrollToBottom(): void {
+    setTimeout(() => {
+      if (this.messagesContainer?.nativeElement) {
+        this.messagesContainer.nativeElement.scrollTop =
+          this.messagesContainer.nativeElement.scrollHeight;
+      }
+    }, 50);
+  }
+
+  private focusInput(): void {
+    setTimeout(() => {
+      this.messageInputField?.nativeElement?.focus();
+    }, 100);
+  }
+
+  showWarning(msg: string): void {
+    this.snackBar.open(msg, 'Close', { duration: 3000 });
+  }
+
+  formatTime(sentAt: number): string {
+    const d = new Date(sentAt);
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  formatLastSeen(lastSeen?: number | null): string {
+    if (!lastSeen) return 'Offline';
+    const diff = Date.now() - lastSeen;
+    if (diff < 60000) return 'Just now';
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+    return new Date(lastSeen).toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
 
   formatBytes(bytes: number): string {
-    if (!bytes || isNaN(bytes)) return '0 B';
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    if (!bytes || bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   }
 
-  getFileEmoji(type: string, name: string): string {
-    const n = (name || '').toLowerCase();
-    const t = (type || '').toLowerCase();
-    if (t.startsWith('image/')) return '🖼️';
-    if (t.includes('pdf') || n.endsWith('.pdf')) return '📕';
-    if (t.includes('word') || n.endsWith('.doc') || n.endsWith('.docx')) return '📄';
-    if (t.includes('sheet') || t.includes('excel') || n.endsWith('.xls') || n.endsWith('.xlsx')) return '📊';
-    if (t.includes('presentation') || n.endsWith('.ppt') || n.endsWith('.pptx')) return '📑';
-    if (t.includes('zip') || t.includes('tar') || t.includes('rar') || n.endsWith('.zip') || n.endsWith('.rar') || n.endsWith('.7z')) return '📦';
-    if (t.startsWith('audio/') || n.endsWith('.mp3') || n.endsWith('.wav') || n.endsWith('.m4a')) return '🎵';
-    if (t.startsWith('video/') || n.endsWith('.mp4') || n.endsWith('.mov') || n.endsWith('.webm')) return '🎥';
-    if (t.startsWith('text/') || n.endsWith('.txt')) return '📝';
-    return '📎';
+  getFileEmoji(type?: string, name?: string): string {
+    const ext = name?.split('.').pop()?.toLowerCase() || '';
+    if (['pdf'].includes(ext)) return '📕';
+    if (['doc', 'docx'].includes(ext)) return '📘';
+    if (['xls', 'xlsx'].includes(ext)) return '📗';
+    if (['zip', 'rar', '7z'].includes(ext)) return '🗜️';
+    if (['mp3', 'wav'].includes(ext)) return '🎵';
+    if (['mp4', 'mov'].includes(ext)) return '🎥';
+    return '📄';
+  }
+
+  // -------------------------------------------------------------
+  // About / My Profile & Settings Methods
+  // -------------------------------------------------------------
+  openAboutModal(): void {
+    this.editName = this.currentUser.name || '';
+    this.editEmail = this.currentUser.email || '';
+    this.editCurrentPassword = '';
+    this.editNewPassword = '';
+    this.editConfirmPassword = '';
+    this.profileFeedback = { type: '', text: '' };
+    this.aboutTab = 'profile';
+    this.showAboutModal = true;
+  }
+
+  closeAboutModal(): void {
+    this.showAboutModal = false;
+    this.profileFeedback = { type: '', text: '' };
+  }
+
+  async onAvatarFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    if (!input.files || input.files.length === 0) return;
+    const file = input.files[0];
+
+    if (!file.type.startsWith('image/')) {
+      this.profileFeedback = { type: 'error', text: 'Please select an image file (PNG, JPEG, WebP, GIF).' };
+      return;
+    }
+
+    // Support up to 25 MB high quality original files
+    if (file.size > 25 * 1024 * 1024) {
+      this.profileFeedback = { type: 'error', text: 'Image file size must be under 25 MB.' };
+      return;
+    }
+
+    this.isUpdatingProfile = true;
+    this.profileFeedback = { type: '', text: '' };
+
+    try {
+      // 100% Original Lossless Quality DataURL
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = (e) => reject(e);
+        reader.readAsDataURL(file);
+      });
+
+      const res = await this.authService.updateProfile(this.editName || this.currentUser.name, dataUrl);
+      if (res.ok && res.user) {
+        this.currentUser.avatar = res.user.avatar;
+        if (res.user.name) this.currentUser.name = res.user.name;
+        this.socketService.sendProfileUpdated(this.currentUser.name, this.currentUser.avatar);
+        this.profileFeedback = { type: 'success', text: 'Profile picture updated in original quality!' };
+        this.snackBar.open('Profile picture updated successfully! 📷', 'Close', { duration: 3500 });
+      } else {
+        this.profileFeedback = { type: 'error', text: res.error || 'Failed to update profile picture.' };
+      }
+    } catch (err: any) {
+      this.profileFeedback = { type: 'error', text: err?.message || 'Error processing photo.' };
+    } finally {
+      this.isUpdatingProfile = false;
+      input.value = '';
+    }
+  }
+
+  async removeAvatar(): Promise<void> {
+    if (!this.currentUser.avatar) return;
+    this.isUpdatingProfile = true;
+    this.profileFeedback = { type: '', text: '' };
+
+    try {
+      const res = await this.authService.updateProfile(this.editName || this.currentUser.name, null);
+      if (res.ok) {
+        this.currentUser.avatar = null;
+        this.socketService.sendProfileUpdated(this.currentUser.name, null);
+        this.profileFeedback = { type: 'success', text: 'Profile picture removed.' };
+        this.snackBar.open('Profile picture removed.', 'Close', { duration: 3000 });
+      } else {
+        this.profileFeedback = { type: 'error', text: res.error || 'Failed to remove picture.' };
+      }
+    } catch (err: any) {
+      this.profileFeedback = { type: 'error', text: err?.message || 'Error removing picture.' };
+    } finally {
+      this.isUpdatingProfile = false;
+    }
+  }
+
+  async saveProfileName(): Promise<void> {
+    const trimmed = (this.editName || '').trim();
+    if (!trimmed) {
+      this.profileFeedback = { type: 'error', text: 'Display name cannot be empty.' };
+      return;
+    }
+    this.isUpdatingProfile = true;
+    this.profileFeedback = { type: '', text: '' };
+
+    try {
+      const res = await this.authService.updateProfile(trimmed, this.currentUser.avatar);
+      if (res.ok && res.user) {
+        this.currentUser.name = res.user.name;
+        this.socketService.sendProfileUpdated(this.currentUser.name, this.currentUser.avatar);
+        this.profileFeedback = { type: 'success', text: 'Display name updated successfully!' };
+        this.snackBar.open('Display name updated!', 'Close', { duration: 3000 });
+      } else {
+        this.profileFeedback = { type: 'error', text: res.error || 'Failed to update name.' };
+      }
+    } catch (err: any) {
+      this.profileFeedback = { type: 'error', text: err?.message || 'Error saving name.' };
+    } finally {
+      this.isUpdatingProfile = false;
+    }
+  }
+
+  async saveProfileEmail(): Promise<void> {
+    const trimmed = (this.editEmail || '').trim().toLowerCase();
+    if (!trimmed || !trimmed.includes('@')) {
+      this.profileFeedback = { type: 'error', text: 'Please enter a valid email address.' };
+      return;
+    }
+    if (trimmed === this.currentUser.email.toLowerCase()) {
+      this.profileFeedback = { type: 'error', text: 'New email must be different from current email.' };
+      return;
+    }
+    this.isUpdatingProfile = true;
+    this.profileFeedback = { type: '', text: '' };
+
+    try {
+      const res = await this.authService.updateEmail(trimmed);
+      if (res.ok && res.user) {
+        this.currentUser.email = res.user.email;
+        this.profileFeedback = { type: 'success', text: 'Email updated successfully!' };
+        this.snackBar.open('Email address updated!', 'Close', { duration: 3000 });
+      } else {
+        this.profileFeedback = { type: 'error', text: res.error || 'Failed to update email.' };
+      }
+    } catch (err: any) {
+      this.profileFeedback = { type: 'error', text: err?.message || 'Error updating email.' };
+    } finally {
+      this.isUpdatingProfile = false;
+    }
+  }
+
+  async saveProfilePassword(): Promise<void> {
+    if (!this.editCurrentPassword) {
+      this.profileFeedback = { type: 'error', text: 'Please enter your current password.' };
+      return;
+    }
+    if (!this.editNewPassword || this.editNewPassword.length < 6) {
+      this.profileFeedback = { type: 'error', text: 'New password must be at least 6 characters.' };
+      return;
+    }
+    if (this.editNewPassword !== this.editConfirmPassword) {
+      this.profileFeedback = { type: 'error', text: 'New passwords do not match.' };
+      return;
+    }
+    this.isUpdatingProfile = true;
+    this.profileFeedback = { type: '', text: '' };
+
+    try {
+      const res = await this.authService.updatePassword(this.editCurrentPassword, this.editNewPassword);
+      if (res.ok) {
+        this.editCurrentPassword = '';
+        this.editNewPassword = '';
+        this.editConfirmPassword = '';
+        this.profileFeedback = { type: 'success', text: 'Password changed successfully! 🔐' };
+        this.snackBar.open('Password changed successfully!', 'Close', { duration: 3500 });
+      } else {
+        this.profileFeedback = { type: 'error', text: res.error || 'Failed to update password.' };
+      }
+    } catch (err: any) {
+      this.profileFeedback = { type: 'error', text: err?.message || 'Error updating password.' };
+    } finally {
+      this.isUpdatingProfile = false;
+    }
+  }
+
+  viewPartnerProfilePic(partner?: User | null, event?: Event): void {
+    if (event) event.stopPropagation();
+    const targetUser = partner || this.activePartner;
+    if (!targetUser) return;
+
+    if (targetUser.avatar) {
+      this.openLightbox(targetUser.avatar, `${targetUser.name} - Profile Photo`);
+    } else {
+      this.snackBar.open(`${targetUser.name} has not set a profile photo yet.`, 'Close', { duration: 3000 });
+    }
+  }
+
+  viewOwnProfilePic(event?: Event): void {
+    if (event) event.stopPropagation();
+    if (this.currentUser.avatar) {
+      this.openLightbox(this.currentUser.avatar, `${this.currentUser.name} (You) - Profile Photo`);
+    } else {
+      this.openAboutModal();
+    }
   }
 }

@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { io, Socket } from 'socket.io-client';
 import { Subject } from 'rxjs';
-import { EncryptedPayload, JoinRoomResponse, Role, AttachmentMeta } from '../models/chat.models';
+import { DisplayMessage, AttachmentMeta } from '../models/chat.models';
 
 @Injectable({
   providedIn: 'root'
@@ -11,35 +11,36 @@ export class SocketService {
 
   public connect$ = new Subject<void>();
   public disconnect$ = new Subject<void>();
-  public chatMessage$ = new Subject<EncryptedPayload>();
-  public chatImage$ = new Subject<any>();
-  public messageEdited$ = new Subject<EncryptedPayload>();
-  public messagesSeen$ = new Subject<{ seenBy: Role; at: number }>();
-  public userStatus$ = new Subject<{ role: Role; isOnline: boolean; lastSeen?: number }>();
-  public roomCount$ = new Subject<number>();
-  public typing$ = new Subject<{ role: Role; isTyping: boolean }>();
-  public chatCleared$ = new Subject<void>();
-  public messagesDeleted$ = new Subject<{ messageIds: string[] }>();
+  public chatMessage$ = new Subject<DisplayMessage>();
+  public chatImage$ = new Subject<DisplayMessage>();
+  public messageEdited$ = new Subject<{ id: string; conversationId: string; text: string; editedAt?: number }>();
+  public messagesSeen$ = new Subject<{ conversationId: string; seenBy: string; seenAt: number }>();
+  public userPresence$ = new Subject<{ userId: string; isOnline: boolean; lastSeen?: number }>();
+  public conversationUpdated$ = new Subject<{ conversationId: string; lastMessage: any; unreadDelta?: number }>();
+  public typing$ = new Subject<{ conversationId: string; userId: string; name?: string }>();
+  public stopTyping$ = new Subject<{ conversationId: string; userId: string }>();
+  public chatCleared$ = new Subject<{ conversationId: string }>();
+  public messagesDeleted$ = new Subject<{ conversationId: string; messageIds: string[] }>();
+  public profileUpdated$ = new Subject<{ userId: string; name: string; avatar?: string }>();
 
   // Attachment Observables
   public attachmentStart$ = new Subject<AttachmentMeta>();
   public attachmentChunk$ = new Subject<{ id: string; chunkIndex: number; totalChunks: number; data: string }>();
-  public attachmentComplete$ = new Subject<{ id: string; senderRole: Role }>();
+  public attachmentComplete$ = new Subject<{ id: string; senderId: string }>();
   public attachmentCancelled$ = new Subject<{ id: string }>();
 
   // WebRTC Calling Observables
   public incomingCall$ = new Subject<{
-    fromRole: Role;
+    fromUserId: string;
     fromName: string;
+    conversationId: string;
     offer: any;
-    isVideo: boolean;
-    callId: string;
+    callType: 'audio' | 'video';
   }>();
-  public callAnswered$ = new Subject<{ fromRole: Role; answer: any; callId: string }>();
-  public iceCandidate$ = new Subject<{ fromRole: Role; candidate: any }>();
-  public callEnded$ = new Subject<{ fromRole: Role; reason: string }>();
-  public callRejected$ = new Subject<{ fromRole: Role }>();
-  public callFailed$ = new Subject<{ reason: string }>();
+  public callAnswered$ = new Subject<{ fromUserId: string; answer: any }>();
+  public iceCandidate$ = new Subject<{ fromUserId: string; candidate: any }>();
+  public callEnded$ = new Subject<{ fromUserId: string }>();
+  public callRejected$ = new Subject<{ fromUserId: string; reason?: string }>();
 
   constructor() {
     this.initSocket();
@@ -57,86 +58,104 @@ export class SocketService {
     this.socket.on('connect', () => this.connect$.next());
     this.socket.on('disconnect', () => this.disconnect$.next());
 
-    this.socket.on('chat-message', (data: EncryptedPayload) => this.chatMessage$.next(data));
-    this.socket.on('chat-image', (data: any) => this.chatImage$.next(data));
-    this.socket.on('message-edited', (data: EncryptedPayload) => this.messageEdited$.next(data));
-    this.socket.on('messages-seen', (data: { seenBy: Role; at: number }) => this.messagesSeen$.next(data));
-    this.socket.on('user-status', (data: { role: Role; isOnline: boolean; lastSeen?: number }) => this.userStatus$.next(data));
-    this.socket.on('room-count', (count: number) => this.roomCount$.next(count));
-    this.socket.on('typing', (data: { role: Role; isTyping: boolean }) => this.typing$.next(data));
-    this.socket.on('chat-cleared', () => this.chatCleared$.next());
-    this.socket.on('messages-deleted', (data: { messageIds: string[] }) => this.messagesDeleted$.next(data));
+    this.socket.on('chat-message', (data: DisplayMessage) => this.chatMessage$.next(data));
+    this.socket.on('chat-image', (data: DisplayMessage) => this.chatImage$.next(data));
+    this.socket.on('message-edited', (data: any) => this.messageEdited$.next(data));
+    this.socket.on('messages-seen', (data: any) => this.messagesSeen$.next(data));
+    this.socket.on('user-presence', (data: any) => this.userPresence$.next(data));
+    this.socket.on('conversation-updated', (data: any) => this.conversationUpdated$.next(data));
+    this.socket.on('typing', (data: any) => this.typing$.next(data));
+    this.socket.on('stop-typing', (data: any) => this.stopTyping$.next(data));
+    this.socket.on('chat-cleared', (data: any) => this.chatCleared$.next(data));
+    this.socket.on('messages-deleted', (data: any) => this.messagesDeleted$.next(data));
+    this.socket.on('user-profile-updated', (data: any) => this.profileUpdated$.next(data));
 
-    // Attachment listeners
+    // Attachments
     this.socket.on('attachment:start', (meta: AttachmentMeta) => this.attachmentStart$.next(meta));
-    this.socket.on('attachment:chunk', (data: { id: string; chunkIndex: number; totalChunks: number; data: string }) => this.attachmentChunk$.next(data));
-    this.socket.on('attachment:complete', (data: { id: string; senderRole: Role }) => this.attachmentComplete$.next(data));
-    this.socket.on('attachment:cancelled', (data: { id: string }) => this.attachmentCancelled$.next(data));
+    this.socket.on('attachment:chunk', (data: any) => this.attachmentChunk$.next(data));
+    this.socket.on('attachment:complete', (data: any) => this.attachmentComplete$.next(data));
+    this.socket.on('attachment:cancelled', (data: any) => this.attachmentCancelled$.next(data));
 
-    // WebRTC Calling listeners
-    this.socket.on('webrtc:incoming-call', (data: any) => this.incomingCall$.next(data));
-    this.socket.on('webrtc:call-answered', (data: any) => this.callAnswered$.next(data));
-    this.socket.on('webrtc:ice-candidate', (data: any) => this.iceCandidate$.next(data));
-    this.socket.on('webrtc:call-ended', (data: any) => this.callEnded$.next(data));
-    this.socket.on('webrtc:call-rejected', (data: any) => this.callRejected$.next(data));
-    this.socket.on('webrtc:call-failed', (data: any) => this.callFailed$.next(data));
+    // WebRTC Signalling
+    this.socket.on('call-offer', (data: any) => this.incomingCall$.next(data));
+    this.socket.on('call-answer', (data: any) => this.callAnswered$.next(data));
+    this.socket.on('ice-candidate', (data: any) => this.iceCandidate$.next(data));
+    this.socket.on('call-end', (data: any) => this.callEnded$.next(data));
+    this.socket.on('call-rejected', (data: any) => this.callRejected$.next(data));
   }
 
   get isConnected(): boolean {
     return Boolean(this.socket && this.socket.connected);
   }
 
-  joinRoom(roomId: string, role: Role): Promise<JoinRoomResponse> {
+  authenticate(token: string, userId: string): Promise<any> {
     return new Promise((resolve) => {
-      this.socket.emit('join-room', { roomId, role }, (res: JoinRoomResponse) => {
+      this.socket.emit('authenticate', { token, userId }, (res: any) => {
         resolve(res);
       });
     });
   }
 
-  sendChatMessage(msg: EncryptedPayload): Promise<{ ok: boolean; id?: string; sentAt?: number; error?: string }> {
+  joinConversation(conversationId: string, partnerId?: string): Promise<any> {
     return new Promise((resolve) => {
-      this.socket.emit('chat-message', msg, (res: { ok: boolean; id?: string; sentAt?: number; error?: string }) => {
+      this.socket.emit('join-conversation', { conversationId, partnerId }, (res: any) => {
+        resolve(res);
+      });
+    });
+  }
+
+  sendChatMessage(payload: {
+    conversationId: string;
+    receiverId?: string;
+    text: string;
+    replyTo?: any;
+    id?: string;
+    sentAt?: number;
+  }): Promise<{ ok: boolean; id?: string; sentAt?: number; error?: string }> {
+    return new Promise((resolve) => {
+      this.socket.emit('chat-message', payload, (res: any) => {
         resolve(res || { ok: false });
       });
     });
   }
 
-  sendImageMessage(payload: any): Promise<{ ok: boolean; id?: string; sentAt?: number; error?: string }> {
+  sendImageMessage(payload: {
+    conversationId: string;
+    receiverId?: string;
+    fileName: string;
+    fileType: string;
+    fileSize: number;
+    data: string;
+    caption?: string;
+    id?: string;
+    sentAt?: number;
+  }): Promise<{ ok: boolean; id?: string; sentAt?: number; error?: string }> {
     return new Promise((resolve) => {
-      this.socket.emit('chat-image', payload, (res: { ok: boolean; id?: string; sentAt?: number; error?: string }) => {
+      this.socket.emit('chat-image', payload, (res: any) => {
         resolve(res || { ok: false });
       });
     });
   }
 
-  editChatMessage(msg: EncryptedPayload): Promise<{ ok: boolean; id?: string; editedAt?: number; error?: string }> {
+  editChatMessage(payload: { id: string; conversationId: string; newText: string }): Promise<any> {
     return new Promise((resolve) => {
-      this.socket.emit('edit-message', msg, (res: { ok: boolean; id?: string; editedAt?: number; error?: string }) => {
+      this.socket.emit('edit-message', payload, (res: any) => {
         resolve(res || { ok: false });
       });
     });
   }
 
-  sendTyping(isTyping: boolean): void {
-    this.socket.emit('typing', { isTyping });
-  }
-
-  markSeen(): void {
-    this.socket.emit('mark-seen');
-  }
-
-  clearRoom(): Promise<{ ok: boolean; error?: string }> {
+  deleteMessages(conversationId: string, messageIds: string[]): Promise<any> {
     return new Promise((resolve) => {
-      this.socket.emit('clear-room', (res: { ok: boolean; error?: string }) => {
+      this.socket.emit('delete-messages', { conversationId, messageIds }, (res: any) => {
         resolve(res || { ok: false });
       });
     });
   }
 
-  deleteMessages(messageIds: string[]): Promise<{ ok: boolean; deletedCount?: number; error?: string }> {
+  clearChat(conversationId: string): Promise<any> {
     return new Promise((resolve) => {
-      this.socket.emit('delete-messages', { messageIds }, (res: { ok: boolean; deletedCount?: number; error?: string }) => {
+      this.socket.emit('clear-chat', { conversationId }, (res: any) => {
         resolve(res || { ok: false });
       });
     });
@@ -158,24 +177,36 @@ export class SocketService {
     });
   }
 
-  // Ephemeral Attachment Relays
-  startAttachment(meta: AttachmentMeta): Promise<{ ok: boolean; error?: string }> {
+  sendProfileUpdated(name: string, avatar?: string | null): void {
+    this.socket.emit('profile-updated', { name, avatar });
+  }
+
+  markSeen(conversationId: string): void {
+    this.socket.emit('mark-seen', { conversationId });
+  }
+
+  sendTyping(conversationId: string): void {
+    this.socket.emit('typing', { conversationId });
+  }
+
+  sendStopTyping(conversationId: string): void {
+    this.socket.emit('stop-typing', { conversationId });
+  }
+
+  // Attachments
+  startAttachment(meta: AttachmentMeta & { conversationId: string; receiverId?: string; caption?: string }): Promise<{ ok: boolean; id?: string; error?: string }> {
     return new Promise((resolve) => {
-      this.socket.emit('attachment:start', meta, (res: { ok: boolean; error?: string }) => {
-        resolve(res || { ok: false });
-      });
+      this.socket.emit('attachment:start', meta, (res: any) => resolve(res || { ok: false }));
     });
   }
 
-  sendAttachmentChunk(payload: { id: string; chunkIndex: number; totalChunks: number; data: string }): void {
+  sendAttachmentChunk(payload: { id: string; chunkIndex: number; totalChunks: number; data: string; conversationId: string }): void {
     this.socket.emit('attachment:chunk', payload);
   }
 
-  completeAttachment(id: string): Promise<{ ok: boolean }> {
+  completeAttachment(id: string, conversationId: string): Promise<{ ok: boolean }> {
     return new Promise((resolve) => {
-      this.socket.emit('attachment:complete', { id }, (res: { ok: boolean }) => {
-        resolve(res || { ok: false });
-      });
+      this.socket.emit('attachment:complete', { id, conversationId }, (res: any) => resolve(res || { ok: false }));
     });
   }
 
@@ -183,28 +214,28 @@ export class SocketService {
     this.socket.emit('attachment:ack', { id });
   }
 
-  cancelAttachment(id: string): void {
-    this.socket.emit('attachment:cancel', { id });
+  cancelAttachment(id: string, conversationId: string): void {
+    this.socket.emit('attachment:cancel', { id, conversationId });
   }
 
-  // WebRTC Calling Emitters
-  callUser(payload: { toRole?: Role; offer: any; isVideo: boolean; callId: string }): void {
-    this.socket.emit('webrtc:call-user', payload);
+  // WebRTC Signalling
+  sendCallOffer(payload: { receiverId: string; conversationId: string; offer: any; callType: 'audio' | 'video' }): void {
+    this.socket.emit('call-offer', payload);
   }
 
-  answerCall(payload: { toRole?: Role; answer: any; callId: string }): void {
-    this.socket.emit('webrtc:answer-call', payload);
+  sendCallAnswer(payload: { receiverId: string; answer: any }): void {
+    this.socket.emit('call-answer', payload);
   }
 
-  sendIceCandidate(payload: { toRole?: Role; candidate: any }): void {
-    this.socket.emit('webrtc:ice-candidate', payload);
+  sendIceCandidate(payload: { receiverId: string; candidate: any }): void {
+    this.socket.emit('ice-candidate', payload);
   }
 
-  endCall(payload: { toRole?: Role; reason?: string }): void {
-    this.socket.emit('webrtc:end-call', payload);
+  endCall(receiverId: string): void {
+    this.socket.emit('call-end', { receiverId });
   }
 
-  rejectCall(payload: { toRole?: Role }): void {
-    this.socket.emit('webrtc:reject-call', payload);
+  rejectCall(receiverId: string, reason?: string): void {
+    this.socket.emit('call-rejected', { receiverId, reason });
   }
 }

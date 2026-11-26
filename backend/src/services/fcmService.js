@@ -62,20 +62,20 @@ function initFirebase() {
   }
 }
 
-async function sendPushNotification({ targetRole, roomId = "0202", type = "message", senderName = "Partner", senderRole = "", title, body }) {
+async function sendPushNotification({ targetRole, targetUserId, roomId = "direct", type = "message", senderName = "User", senderRole = "", title, body }) {
   if (!firebaseInitialized) {
     return { ok: false, reason: "firebase_not_configured" };
   }
 
   try {
-    const token = await getFcmToken(roomId, targetRole);
+    const token = await getFcmToken(roomId, targetUserId || targetRole);
     if (!token) {
       return { ok: false, reason: "no_token_registered" };
     }
 
     const safeTitle = title || `New message from ${senderName}`;
     const safeBody = body || "Tap to open QuickChat";
-    const websiteUrl = process.env.WEBSITE_URL || "https://elirakhan.onrender.com";
+    const websiteUrl = process.env.WEBSITE_URL || "http://localhost:4200";
 
     // Strictly send metadata only. NEVER send private messages or passwords in payload.
     const message = {

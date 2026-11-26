@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Subscription } from 'rxjs';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { ActiveCall, Role } from '../models/chat.models';
+import { ActiveCall } from '../models/chat.models';
 import { SocketService } from './socket.service';
 
 const RTC_CONFIG: RTCConfiguration = {
@@ -49,27 +49,29 @@ export class WebRtcService {
       this.socketService.incomingCall$.subscribe(async (incoming) => {
         const current = this.activeCall$.value;
         if (current && current.status !== 'idle' && current.status !== 'ended') {
-          // Already on a call -> auto reject
-          this.socketService.rejectCall({ toRole: incoming.fromRole });
+          this.socketService.rejectCall(incoming.fromUserId, 'Busy on another call');
           return;
         }
 
         this.activeCall$.next({
-          callId: incoming.callId,
-          partnerRole: incoming.fromRole,
-          partnerName: incoming.fromName,
-          isVideo: incoming.isVideo,
+          callId: `call-${Date.now()}`,
+          partnerId: incoming.fromUserId,
+          partnerName: incoming.fromName || 'User',
+          isVideo: incoming.callType === 'video',
           status: 'incoming',
           durationSeconds: 0,
           isMuted: false,
-          isVideoEnabled: incoming.isVideo
+          isVideoEnabled: incoming.callType === 'video'
         });
+
+        // Store offer in memory for when user accepts
+        (this as any).pendingOffer = incoming.offer;
       })
     );
 
-    // 2. Call Answered (Sender side)
+    // 2. Call Answered (Caller side)
     this.subs.add(
-      this.socketService.callAnswered$.subscribe(async ({ answer, fromRole }) => {
+      this.socketService.callAnswered$.subscribe(async ({ answer }) => {
         if (!this.peerConnection) return;
         try {
           await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
@@ -92,7 +94,7 @@ export class WebRtcService {
       })
     );
 
-    // 4. Call Ended / Rejected / Failed
+    // 4. Call Ended / Rejected
     this.subs.add(
       this.socketService.callEnded$.subscribe(() => {
         this.cleanupCall('ended');
@@ -100,27 +102,19 @@ export class WebRtcService {
     );
 
     this.subs.add(
-      this.socketService.callRejected$.subscribe(() => {
-        this.showWarning('Call was declined.');
-        this.cleanupCall('ended');
-      })
-    );
-
-    this.subs.add(
-      this.socketService.callFailed$.subscribe(({ reason }) => {
-        this.showWarning(reason === 'partner_offline' ? 'Partner is currently offline.' : 'Call failed.');
+      this.socketService.callRejected$.subscribe(({ reason }) => {
+        this.showWarning(reason || 'Call was declined.');
         this.cleanupCall('ended');
       })
     );
   }
 
-  async startCall(partnerRole: Role, isVideo: boolean): Promise<void> {
-    const callId = crypto.randomUUID ? crypto.randomUUID() : `call-${Date.now()}`;
-    const partnerName = partnerRole === 'he' ? 'Harry' : 'Elira';
+  async startCall(partnerId: string, partnerName: string, conversationId: string, isVideo: boolean): Promise<void> {
+    const callId = `call-${Date.now()}`;
 
     this.activeCall$.next({
       callId,
-      partnerRole,
+      partnerId,
       partnerName,
       isVideo,
       status: 'calling',
@@ -132,16 +126,14 @@ export class WebRtcService {
     try {
       await this.acquireUserMedia(isVideo);
 
-      // Disable audio track during 'calling' state so voice does NOT leak before call is answered!
       if (this.localStream) {
         this.localStream.getAudioTracks().forEach((track) => {
           track.enabled = false;
         });
       }
 
-      this.createPeerConnection(partnerRole);
+      this.createPeerConnection(partnerId);
 
-      // Add local tracks to peer connection
       if (this.localStream) {
         this.localStream.getTracks().forEach((track) => {
           this.peerConnection?.addTrack(track, this.localStream!);
@@ -155,11 +147,11 @@ export class WebRtcService {
 
       await this.peerConnection!.setLocalDescription(offer);
 
-      this.socketService.callUser({
-        toRole: partnerRole,
+      this.socketService.sendCallOffer({
+        receiverId: partnerId,
+        conversationId,
         offer,
-        isVideo,
-        callId
+        callType: isVideo ? 'video' : 'audio'
       });
     } catch (err: any) {
       console.error('Failed to start call:', err);
@@ -168,13 +160,16 @@ export class WebRtcService {
     }
   }
 
-  async acceptCall(incomingOffer: any): Promise<void> {
+  async acceptCall(incomingOffer?: any): Promise<void> {
     const call = this.activeCall$.value;
     if (!call) return;
 
+    const offerToUse = incomingOffer || (this as any).pendingOffer;
+    if (!offerToUse) return;
+
     try {
       await this.acquireUserMedia(call.isVideo);
-      this.createPeerConnection(call.partnerRole);
+      this.createPeerConnection(call.partnerId);
 
       if (this.localStream) {
         this.localStream.getTracks().forEach((track) => {
@@ -182,7 +177,7 @@ export class WebRtcService {
         });
       }
 
-      await this.peerConnection!.setRemoteDescription(new RTCSessionDescription(incomingOffer));
+      await this.peerConnection!.setRemoteDescription(new RTCSessionDescription(offerToUse));
 
       const answer = await this.peerConnection!.createAnswer({
         offerToReceiveAudio: true,
@@ -190,10 +185,9 @@ export class WebRtcService {
       });
       await this.peerConnection!.setLocalDescription(answer);
 
-      this.socketService.answerCall({
-        toRole: call.partnerRole,
-        answer,
-        callId: call.callId
+      this.socketService.sendCallAnswer({
+        receiverId: call.partnerId,
+        answer
       });
 
       this.setConnectedState();
@@ -207,7 +201,7 @@ export class WebRtcService {
   rejectCall(): void {
     const call = this.activeCall$.value;
     if (call) {
-      this.socketService.rejectCall({ toRole: call.partnerRole });
+      this.socketService.rejectCall(call.partnerId);
     }
     this.cleanupCall('ended');
   }
@@ -215,7 +209,7 @@ export class WebRtcService {
   endCall(): void {
     const call = this.activeCall$.value;
     if (call) {
-      this.socketService.endCall({ toRole: call.partnerRole, reason: 'hangup' });
+      this.socketService.endCall(call.partnerId);
     }
     this.cleanupCall('ended');
   }
@@ -260,18 +254,17 @@ export class WebRtcService {
     this.localStream$.next(this.localStream);
   }
 
-  private createPeerConnection(partnerRole: Role): void {
+  private createPeerConnection(partnerId: string): void {
     this.peerConnection = new RTCPeerConnection(RTC_CONFIG);
     this.remoteStream = new MediaStream();
     this.remoteStream$.next(this.remoteStream);
 
     this.peerConnection.ontrack = (event) => {
-      console.log('WebRTC ontrack received:', event.track.kind);
       if (event.streams && event.streams[0]) {
         this.remoteStream = event.streams[0];
       } else {
         if (!this.remoteStream) this.remoteStream = new MediaStream();
-        if (!this.remoteStream.getTracks().some(t => t.id === event.track.id)) {
+        if (!this.remoteStream.getTracks().some((t) => t.id === event.track.id)) {
           this.remoteStream.addTrack(event.track);
         }
       }
@@ -281,7 +274,7 @@ export class WebRtcService {
     this.peerConnection.onicecandidate = (event) => {
       if (event.candidate) {
         this.socketService.sendIceCandidate({
-          toRole: partnerRole,
+          receiverId: partnerId,
           candidate: event.candidate
         });
       }
@@ -300,7 +293,6 @@ export class WebRtcService {
       this.activeCall$.next({ ...call, status: 'connected' });
     }
 
-    // Now that call is officially answered and connected, un-mute local microphone!
     if (this.localStream) {
       const isMuted = this.activeCall$.value?.isMuted || false;
       this.localStream.getAudioTracks().forEach((track) => {

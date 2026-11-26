@@ -1,9 +1,9 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
-import { Role, JoinRoomResponse } from './models/chat.models';
-import { UnlockComponent } from './pages/unlock/unlock.component';
-import { RoleSelectComponent } from './pages/role-select/role-select.component';
+import { User } from './models/chat.models';
+import { AuthService } from './services/auth.service';
+import { AuthComponent } from './pages/auth/auth.component';
 import { ChatRoomComponent } from './pages/chat-room/chat-room.component';
 import { CallModalComponent } from './components/call-modal/call-modal.component';
 
@@ -12,56 +12,43 @@ import { CallModalComponent } from './components/call-modal/call-modal.component
   standalone: true,
   imports: [
     CommonModule,
-    UnlockComponent,
-    RoleSelectComponent,
+    AuthComponent,
     ChatRoomComponent,
     CallModalComponent
   ],
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.css']
 })
-export class AppComponent {
-  // Navigation Stage: 'unlock' -> 'role' -> 'chat'
-  currentStage: 'unlock' | 'role' | 'chat' = 'unlock';
+export class AppComponent implements OnInit {
+  currentUser: User | null = null;
 
-  // Room & Authentication State
-  activeRoomId = '';
-  encryptionKey: CryptoKey | null = null;
-  myRole: Role | '' = '';
-  joinRoomData?: JoinRoomResponse;
+  constructor(private authService: AuthService) {}
 
-  /**
-   * Stage 1: Room unlocked with credentials & key derived
-   */
-  onUnlocked(event: { roomId: string; encryptionKey: CryptoKey }): void {
-    this.activeRoomId = event.roomId;
-    this.encryptionKey = event.encryptionKey;
-    this.currentStage = 'role';
+  async ngOnInit(): Promise<void> {
+    // Check existing stored session
+    this.currentUser = this.authService.currentUser;
+    if (this.authService.isLoggedIn) {
+      const refreshed = await this.authService.checkSession();
+      if (refreshed) {
+        this.currentUser = refreshed;
+      }
+    }
     this.updateBodyClass();
   }
 
-  /**
-   * Stage 2: Identity / Role selected (Harry or Elira)
-   */
-  onRoleJoined(event: { role: Role; response: JoinRoomResponse }): void {
-    this.myRole = event.role;
-    this.joinRoomData = event.response;
-    this.currentStage = 'chat';
+  onAuthenticated(user: User): void {
+    this.currentUser = user;
     this.updateBodyClass();
   }
 
-  /**
-   * Leave Chat room and return to unlock screen
-   */
-  onLeaveChat(): void {
-    this.currentStage = 'unlock';
+  onLogout(): void {
+    this.currentUser = null;
     this.updateBodyClass();
-    window.location.reload();
   }
 
   private updateBodyClass(): void {
     if (typeof document !== 'undefined') {
-      document.body.classList.toggle('in-chat-stage', this.currentStage === 'chat');
+      document.body.classList.toggle('in-chat-stage', !!this.currentUser);
     }
   }
 }

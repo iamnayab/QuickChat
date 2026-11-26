@@ -1,21 +1,354 @@
 {
-  "messages": [],
-  "userStatus": {
-    "0202:he": 1795620861896,
-    "0202:she": 1795620029640
-  },
-  "fcmTokens": {},
-  "attachments": [],
-  "userSettings": {
-    "test-room:he": {
-      "soundEnabled": true,
-      "notificationsEnabled": false,
-      "updatedAt": 1795605010294
+  "users": [
+    {
+      "id": "usr-1795702033975-sv1cg1",
+      "email": "user1@example.com",
+      "passwordHash": "611346a4b2a105e510886bc1ed1b2fc9:d977dd52c83ebfb2086ded2252f6492087227ce58fd411385b71276a03460ec6400c42589b0570656f19656333ccaff9648a6fce0d9363740f30690038a22d07",
+      "name": "Alice",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795702033975,
+      "lastSeen": 1795702034470
     },
-    "0202:he": {
-      "soundEnabled": true,
-      "notificationsEnabled": true,
-      "updatedAt": 1795605129751
+    {
+      "id": "usr-1795702034026-vflftk",
+      "email": "user2@example.com",
+      "passwordHash": "d0538b890e701f6e52a5f2471e85e9d4:e5eddca54afb89bf3ab3cebe5f99f94f6c22b174a3290d17133c51f6562830d6f5d862477bd59c0a1ed320838a6adb30b2c7f6ef115472ab2d16faa8e78b7792",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795702034026,
+      "lastSeen": 1795702034477
+    },
+    {
+      "id": "usr-1795702223377-2eyjxh",
+      "email": "user1_1795702223293@example.com",
+      "passwordHash": "dfc7ac9dd2bdf3f8e7383a7753439b3c:ff554564b0dc48b0a1ffddad66dc08bdd593c9fa0fd8b82ea635a682eea0548a54c32e835501bbca37098ddbdd840753d97a6eea666dce153041de044da3505a",
+      "name": "Alice",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795702223377,
+      "lastSeen": 1795702223583
+    },
+    {
+      "id": "usr-1795702223425-bbfs8p",
+      "email": "user2_1795702223293@example.com",
+      "passwordHash": "050d2ddefd2cf62e9311891337232d2d:131dc3b0741b1fa8429a61aca99c71573cdc12f8cd2e89ce8f5327c957782304e292a08d0fd2b62aa7c4f184643db84e58bae60ecf7be48517257def654c5556",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795702223425,
+      "lastSeen": 1795702223602
+    },
+    {
+      "id": "usr-1795708966450-t6q3og",
+      "email": "nayabkhan0202@gmail.com",
+      "passwordHash": "6ada707df3330e4ea74248f32bca943e:927c6d5214026c4b430efdcd80ba95219e8bac049acdeada5c544c00ddd31a21193e5441a1bf39d0fe877fc34e8f089164a14d1f0599e15f30614d965cdbde91",
+      "name": "Nayab Khan",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795708966450,
+      "lastSeen": 1795723946990
+    },
+    {
+      "id": "usr-1795709031312-52820j",
+      "email": "nayabkhan02021@gmail.com",
+      "passwordHash": "d91b51d52f1c9f37f63c402db83a215c:7e5f879764ed82ec6fc69a3bcd0da096518dd1390c07fd356a870f20043f7865a9b396b81f585e29c4d8ee833f2089bf2704115fa2e02f0a4d7be5e437ee0b78",
+      "name": "Nayab Khan",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795709031312,
+      "lastSeen": 1795709786276
+    },
+    {
+      "id": "usr-1795710762435-6p6oou",
+      "email": "user1_1795710762392@example.com",
+      "passwordHash": "3cf958fbf042b13b0ee9dec4c2a56029:531bb234a4cf94ee7f8836e1c781a4d60c147d92682ee7890174f1bbd53813e6d8c8dbcfae88440e3ffca558d17914edd4dcb9273b3fda507d2588ebdaddbacc",
+      "name": "Alice",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795710762435,
+      "lastSeen": 1795710762544
+    },
+    {
+      "id": "usr-1795710762479-hlgwfb",
+      "email": "user2_1795710762392@example.com",
+      "passwordHash": "980e3de854a35bdfe6e85282eda58004:3990f89aa8f6517cf8ee6df99021bc2f87a5991fd6dd52c0a751ddf9cc279888f749ec790b1fe2a393bf3895879cb004af1cc0377952036cb719dc17d8e0e695",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795710762479,
+      "lastSeen": 1795710762556
+    },
+    {
+      "id": "usr-1795711314320-jehzok",
+      "email": "user1_1795711314274@example.com",
+      "passwordHash": "9fd2800f9d8627ce056d812b1c342a0f:7d0caef7f96ba9834347ed294850e9ffb5cfa181ebe17bd8f5ff7db9033129d3036ce43414bafb80245cd0ed3525adaf18a2221001b2d3cebbac74135364941f",
+      "name": "Alice",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795711314320,
+      "lastSeen": 1795711314545
+    },
+    {
+      "id": "usr-1795711314462-qi90gg",
+      "email": "user2_1795711314274@example.com",
+      "passwordHash": "121a8aca3d0c59d72946d1c1d833c168:32a5a20d22972c9948ad8e3fda545036ad90bf12eb425ed0eea571bc3107bcbc8773a709087af058cba8c13967da201bad5d1ea2e0f55cbfba5fa48dbee8de15",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795711314462,
+      "lastSeen": 1795711314561
+    },
+    {
+      "id": "usr-1795723375421-7nvxgd",
+      "email": "user1_1795723375334@example.com",
+      "passwordHash": "ec00444e19a695587ec2160c7d19c154:dc4003ef1a883bc68a5f834080b59ebf8baf81aa0c1ab93bfd539e8c0208a6e6a625e3d07c20d87434cd3b64cbf2170cd97f81030d4025d4f03de3d06709c75b",
+      "name": "Alice",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795723375421,
+      "lastSeen": 1795723376384
+    },
+    {
+      "id": "usr-1795723375888-5z6y9v",
+      "email": "user2_1795723375334@example.com",
+      "passwordHash": "a192df32ad1f2e469438e86ebab25d2d:84532c21c05b80bbc98831df86540554661f092904c32e44a32d68ff519e30ddffb8e4b8e17f7b811e8afb2dee27d0bb7678fd31909a8d1bd5bca60eeb9fc491",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795723375888,
+      "lastSeen": 1795723376431
+    },
+    {
+      "id": "usr-1795723402058-hi2pvw",
+      "email": "user1_1795723401977@example.com",
+      "passwordHash": "e90830b42bb463b062c32bbe817c738b:e42e9c594c57759274ba1159c0a9f1dde756478e0649f7bb0a3bd37aa6a2f97b3371fc642dab71fbed4cb273e328f155ec6d87ae0c5180b9902d4d974dd83405",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1795723402058,
+      "lastSeen": 1795723402551
+    },
+    {
+      "id": "usr-1795723402318-2eetmm",
+      "email": "user2_1795723401977@example.com",
+      "passwordHash": "8ed1fb80332703a8e2e050e26c3f2244:37fa4b8e92020dd4e395804d6a1e21bdd25299949012e1a988a762fa4369c7bec7431979986a8ce866488f4ce46a6cec807fdd9ff4119b642d702890d3f4bb86",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795723402318,
+      "lastSeen": 1795723402601
+    },
+    {
+      "id": "usr-1795723423988-cpafmw",
+      "email": "user1_1795723423923@example.com",
+      "passwordHash": "666097617aae8ef72c695c50adfc6715:d1e6e3c66e50528a9a71135f6e130babbe1940618be5a29e3d93f2bf26fab5cac8125fc4fdf62a2145d0b370155ae326d22cf199ff8080a619fe977432346dbc",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1795723423988,
+      "lastSeen": 1795723424221
+    },
+    {
+      "id": "usr-1795723424101-y5witc",
+      "email": "user2_1795723423923@example.com",
+      "passwordHash": "511f36543da7a2b05c7d1f1d5c8e0576:967da48a34fd7c5f0fb4aab9945f77913b31573a8d85d3f0e21edf50dd5f9887c3294e0212ffb150e6199514d3c6bb9048071ae4a8538c523f56b8f3c2ea4bc3",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795723424101,
+      "lastSeen": 1795723424235
+    },
+    {
+      "id": "usr-1795723449892-bv1exg",
+      "email": "alice_updated_1795723450285@example.com",
+      "passwordHash": "78667bf241021a0a3c0fb58a276c59f0:cfa193540df806482b6774987d1799d5895e3466730335d816b32ccbd454444ba39e00f8ebd1221162e9a55a05e4e08bdd3cb9894d3a91472fe3771b248fabbf",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1795723449892,
+      "lastSeen": 1795723450130
+    },
+    {
+      "id": "usr-1795723449993-2t02m3",
+      "email": "user2_1795723449835@example.com",
+      "passwordHash": "3a68cc34a71fc4e46c7f1736eb1da420:269b9ae71d41c9b7cd1ccc07ca34d6d07e56b2f28328472f7c2153d058119ac3908d5bfbfe804bedbf45463e5e443622c0747553ce23f9000476968f2c7777d5",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795723449993,
+      "lastSeen": 1795723450145
+    },
+    {
+      "id": "usr-1795723855725-vt6e62",
+      "email": "alice_updated_1795723856306@example.com",
+      "passwordHash": "b091333f121e0b3ad96604b1983f5505:9d369398655cbcca3176f1494d07159216e4f45c9352c8001a1321666e536f600855ab9553cf36da7b108116878f9b63e51b83f83748d897041f95c0b3b598f3",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1795723855725,
+      "lastSeen": 1795723856053
+    },
+    {
+      "id": "usr-1795723855918-dbdw9z",
+      "email": "user2_1795723855623@example.com",
+      "passwordHash": "f3f6cfc5f853c2199ddeda44f17ad6a8:482bdc6b84249bdf43cee1ac2c53f6b38d827411807aefb41851a3f5352c5f00fe09ae9500446a1a421f06026d214998dcdcd4f6f7142a067d1881f72f43d62a",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795723855918,
+      "lastSeen": 1795723856073
+    }
+  ],
+  "otps": {
+    "nayabkhan0rth202@gmail.com": {
+      "otp": "477543",
+      "expiresAt": 1795724294632,
+      "tempData": "{\"name\":\"fbrn\",\"passwordHash\":\"bca703c299ff1061337388e25bfcd110:f50f177d7456eb1e15315111491e746b9a15a3f2a2ecc1eabc6ec50eced693c8c40b9cf2a5f672e6ddd35ad0a5f482426682ef18a7707621b68d478288077ec7\"}"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg-1795702034448-01zvzs",
+      "conversationId": "usr-1795702033975-sv1cg1___usr-1795702034026-vflftk",
+      "senderId": "usr-1795702033975-sv1cg1",
+      "senderEmail": "user1@example.com",
+      "text": "Hello Bob! This is Alice on QuickChat.",
+      "replyTo": null,
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795702034448
+    },
+    {
+      "id": "msg-1795702223748-47a7me",
+      "conversationId": "usr-1795702223377-2eyjxh___usr-1795702223425-bbfs8p",
+      "senderId": "usr-1795702223377-2eyjxh",
+      "senderEmail": "user1_1795702223293@example.com",
+      "text": "Hello Bob! This is Alice on QuickChat.",
+      "replyTo": null,
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795702223748
+    },
+    {
+      "id": "msg-1795710335548-m20bkw",
+      "conversationId": "usr-1795702033975-sv1cg1___usr-1795708966450-t6q3og",
+      "senderId": "usr-1795708966450-t6q3og",
+      "senderEmail": "nayabkhan0202@gmail.com",
+      "text": "bgn",
+      "replyTo": null,
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795710335548
+    },
+    {
+      "id": "msg-1795710340905-ithe8h",
+      "conversationId": "usr-1795702034026-vflftk___usr-1795708966450-t6q3og",
+      "senderId": "usr-1795708966450-t6q3og",
+      "senderEmail": "nayabkhan0202@gmail.com",
+      "text": "fgnfn",
+      "replyTo": null,
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795710340905
+    },
+    {
+      "id": "msg-1795710762589-su6kxf",
+      "conversationId": "usr-1795710762435-6p6oou___usr-1795710762479-hlgwfb",
+      "senderId": "usr-1795710762435-6p6oou",
+      "senderEmail": "user1_1795710762392@example.com",
+      "text": "Hello Bob! This is Alice on QuickChat.",
+      "replyTo": null,
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795710762589
+    },
+    {
+      "id": "msg-1795722621546-pm5zqx",
+      "conversationId": "usr-1795708966450-t6q3og___usr-1795709031312-52820j",
+      "senderId": "usr-1795708966450-t6q3og",
+      "senderEmail": "nayabkhan0202@gmail.com",
+      "text": "trh",
+      "replyTo": {
+        "id": "msg-1795722613037-lwfyx9",
+        "senderId": "usr-1795708966450-t6q3og",
+        "senderName": "Nayab Khan",
+        "text": "eht"
+      },
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795722621546
+    },
+    {
+      "id": "msg-1795723969396-6df2wm",
+      "conversationId": "usr-1795708966450-t6q3og___usr-1795709031312-52820j",
+      "senderId": "usr-1795708966450-t6q3og",
+      "senderEmail": "nayabkhan0202@gmail.com",
+      "text": "egfg",
+      "replyTo": null,
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795723969396
+    },
+    {
+      "id": "msg-1795723975430-pz4jzl",
+      "conversationId": "usr-1795708966450-t6q3og___usr-1795709031312-52820j",
+      "senderId": "usr-1795708966450-t6q3og",
+      "senderEmail": "nayabkhan0202@gmail.com",
+      "text": "gsg",
+      "replyTo": {
+        "id": "msg-1795723969396-6df2wm",
+        "senderId": "usr-1795708966450-t6q3og",
+        "senderName": "Nayab Khan",
+        "text": "egfg"
+      },
+      "isAttachment": false,
+      "attachment": null,
+      "seen": false,
+      "createdAt": 1795723975430
+    }
+  ],
+  "attachments": [],
+  "userStatus": {},
+  "fcmTokens": {},
+  "userSettings": {
+    "usr-1795711314320-jehzok": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795711314610
+    },
+    "usr-1795723375421-7nvxgd": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795723376587
+    },
+    "usr-1795723402058-hi2pvw": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795723402740
+    },
+    "usr-1795723423988-cpafmw": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795723424311
+    },
+    "usr-1795723449892-bv1exg": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795723450216
+    },
+    "usr-1795723855725-vt6e62": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795723856166
     }
   }
 }

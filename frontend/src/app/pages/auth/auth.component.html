@@ -1,0 +1,379 @@
+<div class="auth-wrapper">
+  <div class="auth-card">
+    <!-- Brand Header -->
+    <div class="auth-brand">
+      <div class="brand-logo">💬</div>
+      <h2>QuickChat</h2>
+      <p class="brand-subtitle">Real-time messaging with your contacts</p>
+    </div>
+
+    <!-- Navigation Tabs (Sign In / Sign Up) -->
+    @if (mode === 'signin' || mode === 'signup') {
+      <div class="auth-tabs">
+        <button
+          type="button"
+          class="auth-tab"
+          [class.active]="mode === 'signin'"
+          (click)="setMode('signin')"
+        >
+          Sign In
+        </button>
+        <button
+          type="button"
+          class="auth-tab"
+          [class.active]="mode === 'signup'"
+          (click)="setMode('signup')"
+        >
+          Sign Up
+        </button>
+      </div>
+    }
+
+    <!-- 1. SIGN IN FORM -->
+    @if (mode === 'signin') {
+      <form class="auth-form" (ngSubmit)="onSignInSubmit()">
+        <div class="form-group">
+          <label for="signinEmail">EMAIL ADDRESS</label>
+          <div class="input-wrap">
+            <span class="input-icon">✉️</span>
+            <input
+              id="signinEmail"
+              name="signinEmail"
+              type="email"
+              placeholder="you@example.com"
+              [(ngModel)]="signInEmail"
+              required
+              autocomplete="email"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="signinPassword">PASSWORD</label>
+          <div class="input-wrap">
+            <span class="input-icon">🔒</span>
+            <input
+              id="signinPassword"
+              name="signinPassword"
+              type="password"
+              placeholder="••••••••"
+              [(ngModel)]="signInPassword"
+              required
+              autocomplete="current-password"
+            />
+          </div>
+          <div class="form-options-row">
+            <button type="button" class="link-btn forgot-link" (click)="setMode('forgot')">Forgot Password?</button>
+          </div>
+        </div>
+
+        @if (errorMessage) {
+          <div class="auth-alert error-alert">
+            <span>⚠️</span> {{ errorMessage }}
+          </div>
+        }
+
+        <button type="submit" class="auth-primary-btn" [disabled]="isLoading">
+          @if (isLoading) {
+            <span class="btn-spinner"></span>
+            <span>Signing in…</span>
+          } @else {
+            <span>Sign In</span>
+          }
+        </button>
+
+        <div class="auth-switch">
+          <span>Don't have an account?</span>
+          <button type="button" class="link-btn" (click)="setMode('signup')">Sign Up</button>
+        </div>
+      </form>
+    }
+
+    <!-- 2. SIGN UP FORM -->
+    @if (mode === 'signup') {
+      <form class="auth-form" (ngSubmit)="onSignUpSubmit()">
+        <div class="form-group">
+          <label for="signupName">FULL NAME</label>
+          <div class="input-wrap">
+            <span class="input-icon">👤</span>
+            <input
+              id="signupName"
+              name="signupName"
+              type="text"
+              placeholder="Your Name"
+              [(ngModel)]="signUpName"
+              required
+              autocomplete="name"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="signupEmail">EMAIL ADDRESS</label>
+          <div class="input-wrap">
+            <span class="input-icon">✉️</span>
+            <input
+              id="signupEmail"
+              name="signupEmail"
+              type="email"
+              placeholder="you@example.com"
+              [(ngModel)]="signUpEmail"
+              required
+              autocomplete="email"
+            />
+          </div>
+          <span class="input-hint">We'll send an EmailJS verification OTP code to this email.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="signupPassword">PASSWORD</label>
+          <div class="input-wrap">
+            <span class="input-icon">🔒</span>
+            <input
+              id="signupPassword"
+              name="signupPassword"
+              type="password"
+              placeholder="At least 6 characters"
+              [(ngModel)]="signUpPassword"
+              required
+              autocomplete="new-password"
+              minlength="6"
+            />
+          </div>
+        </div>
+
+        @if (errorMessage) {
+          <div class="auth-alert error-alert">
+            <span>⚠️</span> {{ errorMessage }}
+          </div>
+        }
+
+        <button type="submit" class="auth-primary-btn" [disabled]="isLoading">
+          @if (isLoading) {
+            <span class="btn-spinner"></span>
+            <span>Sending Verification OTP…</span>
+          } @else {
+            <span>Continue with Email OTP</span>
+          }
+        </button>
+
+        <div class="auth-switch">
+          <span>Already have an account?</span>
+          <button type="button" class="link-btn" (click)="setMode('signin')">Sign In</button>
+        </div>
+      </form>
+    }
+
+    <!-- 3. EMAIL OTP VERIFICATION FORM -->
+    @if (mode === 'otp') {
+      <div class="otp-card">
+        <div class="otp-header">
+          <div class="otp-icon-wrap">📧</div>
+          <h3>Verify Your Email</h3>
+          <p class="otp-desc">
+            We sent a 6-digit verification code to
+            <strong>{{ otpTargetEmail }}</strong>
+          </p>
+        </div>
+
+        @if (devOtpCode) {
+          <div class="dev-otp-banner" (click)="fillDevOtp()" title="Click to auto-fill for testing">
+            <span>🧪 Server Test OTP: <strong>{{ devOtpCode }}</strong></span>
+            <span class="auto-fill-tag">Auto-Fill ⚡</span>
+          </div>
+        }
+
+        <form class="auth-form" (ngSubmit)="onVerifyOtpSubmit()">
+          <div class="form-group">
+            <label for="otpCodeInput">ENTER 6-DIGIT CODE</label>
+            <input
+              id="otpCodeInput"
+              name="otpCode"
+              class="otp-digit-input"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="6"
+              placeholder="••••••"
+              [(ngModel)]="otpCode"
+              required
+              autofocus
+              autocomplete="one-time-code"
+            />
+          </div>
+
+          @if (errorMessage) {
+            <div class="auth-alert error-alert">
+              <span>⚠️</span> {{ errorMessage }}
+            </div>
+          }
+
+          <button type="submit" class="auth-primary-btn" [disabled]="isLoading || otpCode.length < 6">
+            @if (isLoading) {
+              <span class="btn-spinner"></span>
+              <span>Verifying Code…</span>
+            } @else {
+              <span>Verify & Complete Registration</span>
+            }
+          </button>
+
+          <div class="otp-resend-row">
+            @if (resendCountdown > 0) {
+              <span class="countdown-text">Resend code in {{ resendCountdown }}s</span>
+            } @else {
+              <button type="button" class="link-btn" (click)="resendOtp()" [disabled]="isLoading">
+                Resend Verification Code
+              </button>
+            }
+          </div>
+
+          <div class="auth-switch">
+            <button type="button" class="link-btn subtle-link" (click)="setMode('signup')">
+              ← Change Email Address
+            </button>
+          </div>
+        </form>
+      </div>
+    }
+
+    <!-- 4. FORGOT PASSWORD REQUEST FORM -->
+    @if (mode === 'forgot') {
+      <div class="otp-card">
+        <div class="otp-header">
+          <div class="otp-icon-wrap">🔑</div>
+          <h3>Forgot Password</h3>
+          <p class="otp-desc">
+            Enter your registered email address to receive a 6-digit reset code.
+          </p>
+        </div>
+
+        <form class="auth-form" (ngSubmit)="onForgotPasswordSubmit()">
+          <div class="form-group">
+            <label for="forgotEmailInput">EMAIL ADDRESS</label>
+            <div class="input-wrap">
+              <span class="input-icon">✉️</span>
+              <input
+                id="forgotEmailInput"
+                name="forgotEmail"
+                type="email"
+                placeholder="you@example.com"
+                [(ngModel)]="forgotEmail"
+                required
+                autocomplete="email"
+              />
+            </div>
+          </div>
+
+          @if (errorMessage) {
+            <div class="auth-alert error-alert">
+              <span>⚠️</span> {{ errorMessage }}
+            </div>
+          }
+
+          <button type="submit" class="auth-primary-btn" [disabled]="isLoading">
+            @if (isLoading) {
+              <span class="btn-spinner"></span>
+              <span>Sending Reset Code…</span>
+            } @else {
+              <span>Send Reset Code</span>
+            }
+          </button>
+
+          <div class="auth-switch">
+            <button type="button" class="link-btn" (click)="setMode('signin')">
+              ← Back to Sign In
+            </button>
+          </div>
+        </form>
+      </div>
+    }
+
+    <!-- 5. RESET PASSWORD WITH OTP FORM -->
+    @if (mode === 'reset-password') {
+      <div class="otp-card">
+        <div class="otp-header">
+          <div class="otp-icon-wrap">🛡️</div>
+          <h3>Reset Password</h3>
+          <p class="otp-desc">
+            Enter the 6-digit code sent to
+            <strong>{{ otpTargetEmail }}</strong> and your new password.
+          </p>
+        </div>
+
+        @if (devOtpCode) {
+          <div class="dev-otp-banner" (click)="fillDevOtp()" title="Click to auto-fill for testing">
+            <span>🧪 Server Test OTP: <strong>{{ devOtpCode }}</strong></span>
+            <span class="auto-fill-tag">Auto-Fill ⚡</span>
+          </div>
+        }
+
+        <form class="auth-form" (ngSubmit)="onResetPasswordSubmit()">
+          <div class="form-group">
+            <label for="resetOtpCodeInput">6-DIGIT RESET CODE</label>
+            <input
+              id="resetOtpCodeInput"
+              name="resetOtpCode"
+              class="otp-digit-input"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="6"
+              placeholder="••••••"
+              [(ngModel)]="resetOtpCode"
+              required
+              autocomplete="one-time-code"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="resetNewPasswordInput">NEW PASSWORD</label>
+            <div class="input-wrap">
+              <span class="input-icon">🔒</span>
+              <input
+                id="resetNewPasswordInput"
+                name="resetNewPassword"
+                type="password"
+                placeholder="At least 6 characters"
+                [(ngModel)]="resetNewPassword"
+                required
+                autocomplete="new-password"
+                minlength="6"
+              />
+            </div>
+          </div>
+
+          @if (errorMessage) {
+            <div class="auth-alert error-alert">
+              <span>⚠️</span> {{ errorMessage }}
+            </div>
+          }
+
+          <button type="submit" class="auth-primary-btn" [disabled]="isLoading || resetOtpCode.length < 6">
+            @if (isLoading) {
+              <span class="btn-spinner"></span>
+              <span>Updating Password…</span>
+            } @else {
+              <span>Update Password & Sign In</span>
+            }
+          </button>
+
+          <div class="otp-resend-row">
+            @if (resendCountdown > 0) {
+              <span class="countdown-text">Resend code in {{ resendCountdown }}s</span>
+            } @else {
+              <button type="button" class="link-btn" (click)="resendResetOtp()" [disabled]="isLoading">
+                Resend Reset Code
+              </button>
+            }
+          </div>
+
+          <div class="auth-switch">
+            <button type="button" class="link-btn subtle-link" (click)="setMode('signin')">
+              ← Back to Sign In
+            </button>
+          </div>
+        </form>
+      </div>
+    }
+  </div>
+</div>

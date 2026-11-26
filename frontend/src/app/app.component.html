@@ -1,36 +1,28 @@
-<main class="shell" [class.stage-chat]="currentStage === 'chat'">
-  <header class="topbar">
-    <div class="secure-pill"><span></span> End-to-End Encrypted</div>
-  </header>
-
-  <!-- Stage 1: Room Unlock Screen -->
-  @if (currentStage === 'unlock') {
-    <app-unlock (unlocked)="onUnlocked($event)"></app-unlock>
+<main class="shell" [class.stage-chat]="!!currentUser">
+  <!-- Topbar Badge (Only shown before login) -->
+  @if (!currentUser) {
+    <header class="topbar">
+      <div class="secure-pill"><span></span> QuickChat</div>
+    </header>
   }
 
-  <!-- Stage 2: Identity / Role Selection Screen -->
-  @if (currentStage === 'role') {
-    <app-role-select
-      [roomId]="activeRoomId"
-      (roleJoined)="onRoleJoined($event)"
-    ></app-role-select>
+  <!-- Auth Screen: Sign In, Sign Up & EmailJS OTP Verification -->
+  @if (!currentUser) {
+    <app-auth (authenticated)="onAuthenticated($event)"></app-auth>
   }
 
-  <!-- Stage 3: Active Chat Room Screen -->
-  @if (currentStage === 'chat' && encryptionKey && myRole) {
+  <!-- Active Chat Screen: Search by Email & 1-on-1 Real-time Messaging -->
+  @if (currentUser) {
     <app-chat-room
-      [roomId]="activeRoomId"
-      [myRole]="myRole"
-      [encryptionKey]="encryptionKey"
-      [initialData]="joinRoomData"
-      (leave)="onLeaveChat()"
+      [currentUser]="currentUser"
+      (logout)="onLogout()"
     ></app-chat-room>
   }
 
   <!-- WebRTC Audio/Video Call Overlay -->
   <app-call-modal></app-call-modal>
 
-  @if (currentStage !== 'chat') {
-    <footer>Encrypted Chat <span>•</span> Cloud Persistent Storage</footer>
+  @if (!currentUser) {
+    <footer>QuickChat <span>•</span> Real-time Messaging</footer>
   }
 </main>

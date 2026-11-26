@@ -8,9 +8,6 @@ export class CryptoService {
   private encoder = new TextEncoder();
   private decoder = new TextDecoder();
 
-  // Expected SHA-256 hash for PIN "0202"
-  public readonly AUTH_SECRET_HASH = '3472adbbcb9677d1b45365d37d96d1c33217d745567577fd9bd5c2766a258320';
-
   async computeHash(value: string): Promise<string> {
     const buf = await crypto.subtle.digest('SHA-256', this.encoder.encode(value));
     return Array.from(new Uint8Array(buf))

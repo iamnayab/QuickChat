@@ -1,119 +1,86 @@
-# PrivateRoom — Fullstack Angular 19 + Node.js Migration
+# QuickChat — Fullstack Multi-User Angular 19 + Node.js App
 
-Migrated implementation of the dedicated two-person encrypted chat application with **complete feature parity**, clean separation of concerns, and modern reactive architecture.
+A fullstack real-time chat application built with **Angular 19 (Standalone)** and **Node.js (Express + Socket.IO)**. Features user authentication with **Email OTP verification using EmailJS**, search users by email, 1-on-1 real-time messaging, original quality file/photo sharing, and WebRTC peer-to-peer audio/video calls.
 
 ---
 
-## 🏗️ Clean Modular Architecture
+## 🏗️ Architecture & Tech Stack
 
+- **Frontend**: Pure **Angular 19** (Standalone Components, RxJS, Signals, HttpClient, zero external CSS bloat).
+- **Backend**: **Node.js** + **Express** + **Socket.IO**.
+- **Auth & Security**: PBKDF2 password hashing (100,000 iterations, 32-byte salt), HMAC-SHA256 session tokens, sliding window rate-limiting.
+- **Email Service**: **EmailJS** REST API integration for delivering 6-digit OTP codes directly to user emails.
+- **Database**: PostgreSQL (Supabase / Render / Neon with automatic SSL) with local JSON (`chat_data.json`) fallback.
+- **Media Transfer**: High-speed chunked binary streaming over WebSockets preserving **100% original lossless quality** (no compression or resizing).
+- **Calling**: WebRTC peer-to-peer HD audio & video calling with picture-in-picture floating stage and draggable controls.
+
+---
+
+## 🚀 Key Features
+
+1. **📧 User Signup & Email OTP Verification**:
+   - Register with Email, Full Name, and Password.
+   - 6-digit one-time password (OTP) generated on backend and dispatched via EmailJS.
+   - Account is activated only after entering valid OTP before expiry.
+
+2. **🔑 Secure Sign In**:
+   - Authenticate with verified Email and Password.
+   - PBKDF2 verification against stored hashes.
+   - Issues HMAC session token stored securely in client state.
+
+3. **🔍 Search Users by Email & 1-on-1 Conversations**:
+   - Instant search bar in the left sidebar to locate registered users by email.
+   - Start or resume 1-on-1 real-time conversations.
+   - Real-time online/offline presence indicator and last-seen timestamps.
+
+4. **📎 Lossless Original Media Sharing**:
+   - Send pictures and attachments in their original raw bytes without lossy compression.
+   - Interactive modal preview for photos, videos, audio, and documents.
+   - One-click file download.
+
+5. **📞 WebRTC Voice & Video Calls**:
+   - Peer-to-peer HD video and audio calling.
+   - Minimize call window to floating draggable PiP while continuing to chat simultaneously.
+
+---
+
+## ⚙️ Configuration (`.env`)
+
+In `backend/.env`:
+
+```env
+PORT=3000
+NODE_ENV=development
+
+# JWT Secret
+JWT_SECRET=your_super_secret_jwt_key
+
+# EmailJS Service Keys (from https://dashboard.emailjs.com/)
+EMAILJS_SERVICE_ID=your_service_id
+EMAILJS_TEMPLATE_ID=your_template_id
+EMAILJS_PUBLIC_KEY=your_public_key
+EMAILJS_PRIVATE_KEY=your_private_key
+
+# Optional PostgreSQL Connection (falls back to local chat_data.json if omitted)
+DATABASE_URL=
 ```
-angular-node-app/
-├── backend/                              # ⚙️ Dedicated Node.js Backend
-│   ├── src/
-│   │   ├── server.js                     # Express REST Server, SPA static host & Health APIs
-│   │   ├── socket/                       # 🔌 Dedicated Separate Socket.IO Module
-│   │   │   ├── index.js                  # Socket.IO lifecycle, presence, rooms & chat relay
-│   │   │   └── attachmentRelay.js        # Ephemeral in-memory encrypted chunk streaming
-│   │   ├── database/                     # 💾 Persistence Layer
-│   │   │   └── database.js               # PostgreSQL (Auto-SSL) + JSON fallback (chat_data.json)
-│   │   ├── services/                     # 📲 External Integrations
-│   │   │   └── fcmService.js             # Firebase Admin high-priority ring & message push
-│   │   └── utils/                        # 🛡️ Security & Validation
-│   │       └── security.js               # Sliding window rate limiter & SHA-256 room auth
-│   ├── .env.example
-│   └── package.json
-│
-└── frontend/                             # 🅰️ Modern Angular 19 Client
-    ├── src/
-    │   ├── app/
-    │   │   ├── models/
-    │   │   │   └── chat.models.ts        # TypeScript interfaces (Role, Messages, Attachments)
-    │   │   ├── services/
-    │   │   │   ├── crypto.service.ts     # Web Crypto AES-256-GCM + PBKDF2 + SHA-256
-    │   │   │   ├── socket.service.ts     # Reactive RxJS Socket.IO Client wrapper
-    │   │   │   ├── storage.service.ts    # LocalStorage cache & Cache API for ephemeral blobs
-    │   │   │   └── audio.service.ts      # Web Audio API ringtone chime synthesizer
-    │   │   ├── app.component.ts          # Reactive Component Controller (Signals & State)
-    │   │   ├── app.component.html        # Reactive HTML Template (Unlock, Role, Chat, Modals)
-    │   │   └── app.component.css
-    │   ├── styles.css                    # Unified Dark Cyber-Romance Theme & Animations
-    │   └── index.html
-    ├── angular.json
-    └── package.json
-```
 
 ---
 
-## ✨ Features Implemented (Identical to Original)
+## 💻 Running the App
 
-1. **🔒 Secure PIN Unlock (Step 1)**:
-   - 4-digit masked Room ID and Password inputs.
-   - SHA-256 zero-leak verification against expected room hash.
-   - PBKDF2 key derivation (310,000 iterations with SHA-256 salt) creating 256-bit AES-GCM CryptoKey directly in-browser.
-
-2. **👥 Role Selection (Step 2)**:
-   - Choice between **Harry** (`he`) and **Elira** (`she`).
-   - Smooth button loader with instant spinner feedback.
-   - Dynamic alignment: your messages appear on the **right**, partner's on the **left**.
-
-3. **💬 Real-Time Encrypted Chat (Step 3)**:
-   - Web Crypto AES-256-GCM client-side encryption before transmission.
-   - Zero-plaintext on the server or database.
-   - Real-time read receipts (`✓` Sent, `✓✓` Delivered, `✓✓ Seen` Read).
-   - Real-time typing indicators with animated bouncing dots.
-   - Live presence indicator dot (`● Harry/Elira Online ❤️` / `● Harry/Elira Offline`).
-   - Relative last seen indicator (e.g. `just now`, `5m ago`, `today at 03:30 PM`).
-
-4. **🔔 Manual Ring Feature**:
-   - Web button with 15s rate-limit protection.
-   - Web Audio API audible ring chime.
-   - Companion Android FCM high-priority ring dispatch.
-
-5. **📎 Ephemeral Encrypted Attachments**:
-   - Support for pictures, videos, audio, documents, PDFs, archives (up to 25 MB).
-   - File attachment preview modal before sending.
-   - Drag-and-drop on the chat panel + clipboard paste (`Ctrl+V` screenshot upload).
-   - 64 KB chunk streaming via WebSockets with real-time percentage progress bar.
-   - **STRICT PRIVACY**: Ephemeral in-memory RAM buffer on server with 5-min TTL. Server frees memory as soon as recipient acknowledges receipt. Zero disk storage, zero database records.
-   - Fullscreen Lightbox image viewer with "📥 Save to Device" button.
-
-6. **🗑️ Clear Room History**:
-   - Permanently deletes message history from cloud database, local storage cache, and ephemeral RAM.
-
-7. **⚡ Robust Resilience**:
-   - 10-second disconnect grace period to avoid mobile blip flickering.
-   - Automatic seamless socket reconnection.
-
----
-
-## 🚀 How to Run
-
-### Option 1: Fullstack Production Mode (Recommended)
-Builds the Angular frontend and serves both REST API, Socket.IO, and the Angular UI from the Node.js server on `http://localhost:3000`:
-
-```bash
-# 1. From angular-node-app root:
-npm run build:client
-
-# 2. Start the unified server:
-npm start
-```
-Open **http://localhost:3000** in your browser.
-
----
-
-### Option 2: Independent Development Mode
-Run Angular CLI dev server with hot reload alongside the Node.js backend:
-
-**Terminal 1 — Backend (Port 3000):**
+### 1. Start Node.js Backend:
 ```bash
 cd backend
-npm run dev
-```
-
-**Terminal 2 — Angular Client (Port 4200):**
-```bash
-cd frontend
+npm install
 npm start
 ```
-Open **http://localhost:4200** in your browser. Angular automatically connects to the backend at `http://localhost:3000`.
+Server starts on `http://localhost:3000`.
+
+### 2. Start Angular Frontend:
+```bash
+cd frontend
+npm install
+npm start
+```
+Frontend serves at `http://localhost:4200` (or served statically by backend when built).
