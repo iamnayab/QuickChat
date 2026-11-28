@@ -48,7 +48,7 @@
       "avatar": null,
       "isVerified": true,
       "createdAt": 1795708966450,
-      "lastSeen": 1795723946990
+      "lastSeen": 1795792220081
     },
     {
       "id": "usr-1795709031312-52820j",
@@ -199,6 +199,26 @@
       "isVerified": true,
       "createdAt": 1795723855918,
       "lastSeen": 1795723856073
+    },
+    {
+      "id": "usr-1795875085297-plcvoa",
+      "email": "alice_updated_1795875085547@example.com",
+      "passwordHash": "fb5392df6142075ac63715d3c2446669:894290ae005e30d6e89291edbac53c487e7241500738786a4b3330c763fef8e575fb8c3871ef50d8dc0aa845ce68f57d8273716a0fb633c931a57b24ddd23325",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1795875085297,
+      "lastSeen": 1795875085450
+    },
+    {
+      "id": "usr-1795875085364-vc1j9a",
+      "email": "user2_1795875085226@example.com",
+      "passwordHash": "39985b2882ad96d5597f05291691faf1:1f00a3ada55d1aba99dd2c27d43a6f9aee554aa6bdfa83fa2d65bd51f3b4ba2e768df3b271d5e5b7e7327abea611b328fa3ec0bb9c405a83f6d72977697b9a61",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795875085364,
+      "lastSeen": 1795875085460
     }
   ],
   "otps": {
@@ -232,30 +252,6 @@
       "attachment": null,
       "seen": false,
       "createdAt": 1795702223748
-    },
-    {
-      "id": "msg-1795710335548-m20bkw",
-      "conversationId": "usr-1795702033975-sv1cg1___usr-1795708966450-t6q3og",
-      "senderId": "usr-1795708966450-t6q3og",
-      "senderEmail": "nayabkhan0202@gmail.com",
-      "text": "bgn",
-      "replyTo": null,
-      "isAttachment": false,
-      "attachment": null,
-      "seen": false,
-      "createdAt": 1795710335548
-    },
-    {
-      "id": "msg-1795710340905-ithe8h",
-      "conversationId": "usr-1795702034026-vflftk___usr-1795708966450-t6q3og",
-      "senderId": "usr-1795708966450-t6q3og",
-      "senderEmail": "nayabkhan0202@gmail.com",
-      "text": "fgnfn",
-      "replyTo": null,
-      "isAttachment": false,
-      "attachment": null,
-      "seen": false,
-      "createdAt": 1795710340905
     },
     {
       "id": "msg-1795710762589-su6kxf",
@@ -349,6 +345,11 @@
       "soundEnabled": false,
       "notificationsEnabled": false,
       "updatedAt": 1795723856166
+    },
+    "usr-1795875085297-plcvoa": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795875085493
     }
   }
 }
