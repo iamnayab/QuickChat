@@ -111,10 +111,12 @@ router.post("/auth/send-signup-otp", async (req, res) => {
 
     res.json({
       ok: true,
-      message: "Verification code sent to your email. Please check your inbox or spam folder.",
+      message: emailResult.simulated
+        ? "Verification code generated! (EmailJS not configured: OTP shown for testing)"
+        : "Verification code sent to your email. Please check your inbox or spam folder.",
       email: cleanEmail,
-      // Dev OTP is ONLY returned in local development mode when EmailJS is not yet configured:
-      devOtp: (process.env.NODE_ENV !== "production" && emailResult.simulated) ? otp : undefined
+      // If EmailJS is not configured, return devOtp for instant testing on screen:
+      devOtp: emailResult.simulated ? otp : undefined
     });
   } catch (err) {
     console.error("❌ /api/auth/send-signup-otp error:", err.message);
@@ -279,9 +281,11 @@ router.post("/auth/forgot-password-otp", async (req, res) => {
 
     res.json({
       ok: true,
-      message: "Password reset code sent to your email. Please check your inbox.",
-      // Dev OTP is ONLY returned in local development mode when EmailJS is not yet configured:
-      devOtp: (process.env.NODE_ENV !== "production" && emailResult.simulated) ? otp : undefined
+      message: emailResult.simulated
+        ? "Password reset code generated! (EmailJS not configured: OTP shown for testing)"
+        : "Password reset code sent to your email. Please check your inbox.",
+      // If EmailJS is not configured, return devOtp for instant testing on screen:
+      devOtp: emailResult.simulated ? otp : undefined
     });
   } catch (err) {
     console.error("❌ /api/auth/forgot-password-otp error:", err.message);

@@ -18,22 +18,13 @@ async function sendOtpEmail({ email, name, otp }) {
   console.log(`======================================================\n`);
 
   if (!serviceId || !templateId || !publicKey) {
-    if (process.env.NODE_ENV === "production") {
-      console.error("❌ [EmailJS] Missing EMAILJS credentials in production environment! OTP cannot be delivered.");
-      return {
-        sent: false,
-        simulated: false,
-        error: "Email delivery service not configured. Please set EMAILJS keys in environment variables."
-      };
-    }
-
-    console.warn("⚠️ [EmailJS] EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, or EMAILJS_PUBLIC_KEY not set in .env.");
-    console.warn("ℹ️ The OTP code above was logged to console for testing.");
+    console.warn("⚠️ [EmailJS] EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, or EMAILJS_PUBLIC_KEY not set.");
+    console.warn("ℹ️ Running in Test/Simulated Mode: OTP will be displayed on screen and logged to console.");
     return {
       sent: false,
       simulated: true,
       otp,
-      message: "EmailJS keys not configured yet; OTP logged to server console for testing."
+      message: "EmailJS keys not configured yet; OTP displayed for instant testing."
     };
   }
 

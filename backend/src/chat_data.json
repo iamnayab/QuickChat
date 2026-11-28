@@ -219,6 +219,26 @@
       "isVerified": true,
       "createdAt": 1795875085364,
       "lastSeen": 1795875085460
+    },
+    {
+      "id": "usr-1795875310607-dav7ev",
+      "email": "alice_updated_1795875310875@example.com",
+      "passwordHash": "e95890310a54eb15203a5a84a4bc1376:0c633d005bacb11b0a1e0c45b8b5d8366e717dccfa4cd69b95290ec783dc3c5153db3d7dddf0e1800edae48b22b7ade215c774bbcd13e05a8535e490057f67ba",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1795875310607,
+      "lastSeen": 1795875310762
+    },
+    {
+      "id": "usr-1795875310655-apq84a",
+      "email": "user2_1795875310567@example.com",
+      "passwordHash": "4d38b699007992e3ed1327062d4fc7f6:a3c8eb02d39426bb3e40d7a305ea1cf3be770df9facdece3fb34a03fc8eef00395c729ea68e52c26837629264aa86fb351417a9aa37878c3da62444dcaacbeba",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1795875310655,
+      "lastSeen": 1795875310771
     }
   ],
   "otps": {
@@ -350,6 +370,11 @@
       "soundEnabled": false,
       "notificationsEnabled": false,
       "updatedAt": 1795875085493
+    },
+    "usr-1795875310607-dav7ev": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1795875310796
     }
   }
 }
