@@ -1,7 +1,7 @@
 /**
  * API Routes Module
  * 
- * Multi-user Email & Password Authentication with EmailJS OTP Verification,
+ * Multi-user Email & Password Authentication with Resend Email OTP Verification,
  * User Search by Email, and 1-on-1 Direct Chat REST Endpoints.
  */
 
@@ -102,21 +102,18 @@ router.post("/auth/send-signup-otp", async (req, res) => {
 
     await saveOtp(cleanEmail, otp, expiresAt, tempData);
 
-    // Send OTP using EmailJS
-    const emailResult = await sendOtpEmail({
+    // Send OTP using Resend (resend.com)
+    await sendOtpEmail({
       email: cleanEmail,
       name: tempData.name,
-      otp
+      otp,
+      type: "signup"
     });
 
     res.json({
       ok: true,
-      message: emailResult.simulated
-        ? "Verification code generated! (EmailJS not configured: OTP shown for testing)"
-        : "Verification code sent to your email. Please check your inbox or spam folder.",
-      email: cleanEmail,
-      // If EmailJS is not configured, return devOtp for instant testing on screen:
-      devOtp: emailResult.simulated ? otp : undefined
+      message: "Verification code sent to your email. Please check your inbox or spam folder.",
+      email: cleanEmail
     });
   } catch (err) {
     console.error("❌ /api/auth/send-signup-otp error:", err.message);
@@ -273,19 +270,17 @@ router.post("/auth/forgot-password-otp", async (req, res) => {
       name: user.name
     });
 
-    const emailResult = await sendOtpEmail({
+    await sendOtpEmail({
       email: cleanEmail,
       name: user.name,
-      otp
+      otp,
+      type: "reset"
     });
 
     res.json({
       ok: true,
-      message: emailResult.simulated
-        ? "Password reset code generated! (EmailJS not configured: OTP shown for testing)"
-        : "Password reset code sent to your email. Please check your inbox.",
-      // If EmailJS is not configured, return devOtp for instant testing on screen:
-      devOtp: emailResult.simulated ? otp : undefined
+      message: "Password reset code sent to your email. Please check your inbox or spam folder.",
+      email: cleanEmail
     });
   } catch (err) {
     console.error("❌ /api/auth/forgot-password-otp error:", err.message);
@@ -561,7 +556,7 @@ router.get("/status", (req, res) => {
     status: "ok",
     appName: "QuickChat Multi-User",
     database: dbStatus.usePostgres ? "PostgreSQL" : "Local JSON",
-    emailService: "EmailJS",
+    emailService: "Resend",
     timestamp: Date.now()
   });
 });

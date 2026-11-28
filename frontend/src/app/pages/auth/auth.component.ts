@@ -31,7 +31,6 @@ export class AuthComponent implements OnInit {
   // OTP Verification
   otpCode = '';
   otpTargetEmail = '';
-  devOtpCode = '';
 
   // Forgot / Reset Password form
   forgotEmail = '';
@@ -97,7 +96,7 @@ export class AuthComponent implements OnInit {
   }
 
   /**
-   * Handle Sign Up (Send OTP via EmailJS)
+   * Handle Sign Up (Send OTP via Resend)
    */
   async onSignUpSubmit(): Promise<void> {
     const name = this.signUpName.trim();
@@ -126,7 +125,6 @@ export class AuthComponent implements OnInit {
       const res = await this.authService.sendSignupOtp(email, pass, name);
       if (res.ok) {
         this.otpTargetEmail = email;
-        this.devOtpCode = res.devOtp || '';
         this.setMode('otp');
         this.startResendCountdown(60);
         this.snackBar.open('Verification code sent to your email! ✉️', 'OK', { duration: 4000 });
@@ -182,7 +180,6 @@ export class AuthComponent implements OnInit {
     try {
       const res = await this.authService.sendSignupOtp(this.otpTargetEmail, this.signUpPassword, this.signUpName);
       if (res.ok) {
-        this.devOtpCode = res.devOtp || '';
         this.startResendCountdown(60);
         this.snackBar.open('New verification code sent! ✉️', 'OK', { duration: 3000 });
       } else {
@@ -212,7 +209,6 @@ export class AuthComponent implements OnInit {
       const res = await this.authService.sendForgotPasswordOtp(email);
       if (res.ok) {
         this.otpTargetEmail = email;
-        this.devOtpCode = res.devOtp || '';
         this.resetOtpCode = '';
         this.resetNewPassword = '';
         this.setMode('reset-password');
@@ -276,7 +272,6 @@ export class AuthComponent implements OnInit {
     try {
       const res = await this.authService.sendForgotPasswordOtp(this.otpTargetEmail);
       if (res.ok) {
-        this.devOtpCode = res.devOtp || '';
         this.startResendCountdown(60);
         this.snackBar.open('New reset code sent to your email! ✉️', 'OK', { duration: 3000 });
       } else {
@@ -286,16 +281,6 @@ export class AuthComponent implements OnInit {
       this.errorMessage = err.error?.error || err.message || 'Error resending code.';
     } finally {
       this.isLoading = false;
-    }
-  }
-
-  fillDevOtp(): void {
-    if (this.devOtpCode) {
-      if (this.mode === 'reset-password') {
-        this.resetOtpCode = this.devOtpCode;
-      } else {
-        this.otpCode = this.devOtpCode;
-      }
     }
   }
 

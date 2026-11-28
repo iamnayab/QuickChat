@@ -6,7 +6,7 @@
     </header>
   }
 
-  <!-- Auth Screen: Sign In, Sign Up & EmailJS OTP Verification -->
+  <!-- Auth Screen: Sign In, Sign Up & Resend Email OTP Verification -->
   @if (!currentUser) {
     <app-auth (authenticated)="onAuthenticated($event)"></app-auth>
   }

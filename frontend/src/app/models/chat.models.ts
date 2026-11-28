@@ -15,7 +15,6 @@ export interface AuthResponse {
   error?: string;
   message?: string;
   email?: string;
-  devOtp?: string;
 }
 
 export interface AttachmentMeta {

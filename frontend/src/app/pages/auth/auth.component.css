@@ -272,35 +272,6 @@
   font-weight: 600;
 }
 
-.dev-otp-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px dashed rgba(16, 185, 129, 0.4);
-  border-radius: 10px;
-  padding: 9px 12px;
-  margin-bottom: 16px;
-  font-size: 12px;
-  color: #6ee7b7;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.dev-otp-banner:hover {
-  background: rgba(16, 185, 129, 0.2);
-  border-color: #10b981;
-}
-
-.auto-fill-tag {
-  font-size: 10px;
-  font-weight: 700;
-  background: #10b981;
-  color: #042f2e;
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-
 .otp-digit-input {
   width: 100%;
   background: rgba(15, 23, 42, 0.9);

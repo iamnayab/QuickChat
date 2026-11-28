@@ -3,6 +3,7 @@ const { io } = require("./frontend/node_modules/socket.io-client");
 
 process.env.PORT = "3456";
 const { server } = require("./backend/src/server");
+const { getOtp } = require("./backend/src/database/database");
 
 async function runTests() {
   console.log("🧪 Starting Multi-User Chat Verification Tests...\n");
@@ -87,7 +88,8 @@ async function runTests() {
     name: user1Name
   });
   console.log(`✅ 3. /api/auth/send-signup-otp succeeded:`, otpRes.data.message);
-  const otpCode = otpRes.data.devOtp;
+  const otpRecord = await getOtp(user1Email);
+  const otpCode = otpRecord?.otp;
 
   // 4. User 1: Verify OTP & Activate
   const verifyRes = await post("/api/auth/verify-otp", {
@@ -108,7 +110,8 @@ async function runTests() {
   // 5b. Test Forgot Password Flow:
   const forgotOtpRes = await post("/api/auth/forgot-password-otp", { email: user1Email });
   console.log(`✅ 5b. /api/auth/forgot-password-otp succeeded:`, forgotOtpRes.data.message);
-  const resetOtp = forgotOtpRes.data.devOtp;
+  const resetOtpRecord = await getOtp(user1Email);
+  const resetOtp = resetOtpRecord?.otp;
 
   const newPass = "NewSecurePassword456!";
   const resetRes = await post("/api/auth/reset-password", {
@@ -134,9 +137,10 @@ async function runTests() {
     password: user2Pass,
     name: user2Name
   });
+  const u2OtpRecord = await getOtp(user2Email);
   const u2Verify = await post("/api/auth/verify-otp", {
     email: user2Email,
-    otp: u2OtpRes.data.devOtp
+    otp: u2OtpRecord?.otp
   });
   const user2 = u2Verify.data.user;
   const user2Token = u2Verify.data.token;
