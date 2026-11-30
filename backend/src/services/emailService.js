@@ -1,28 +1,60 @@
 /**
- * Resend Email Service for Email OTP Verification (resend.com)
+ * Email Service using Nodemailer & Gmail SMTP
  * 
- * Uses Resend REST API (https://api.resend.com/emails) to send 
- * high-deliverability verification emails with OTP codes.
+ * Sends 6-digit OTP verification codes directly to any user email.
+ * Requires Google App Password: https://myaccount.google.com/apppasswords
  */
 
+const nodemailer = require("nodemailer");
+
+function createTransporter() {
+  const user = process.env.EMAIL_USER;
+  const pass = process.env.EMAIL_PASS;
+
+  if (!user || !pass) {
+    return null;
+  }
+
+  // Support Gmail service or custom SMTP host/port
+  if (process.env.SMTP_HOST) {
+    return nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: process.env.SMTP_SECURE === "true",
+      auth: {
+        user: user.trim(),
+        pass: pass.trim().replace(/\s+/g, "")
+      }
+    });
+  }
+
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: user.trim(),
+      pass: pass.trim().replace(/\s+/g, "") // removes spaces if user pasted "abcd efgh ijkl mnop"
+    }
+  });
+}
+
 async function sendOtpEmail({ email, name, otp, type = "signup" }) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.RESEND_FROM_EMAIL || "QuickChat <onboarding@resend.dev>";
+  const user = process.env.EMAIL_USER;
+  const pass = process.env.EMAIL_PASS;
 
   console.log(`\n======================================================`);
-  console.log(`📧 [Resend Email OTP] Verification code for ${email} (${name || "User"}):`);
+  console.log(`📧 [Gmail SMTP] Verification code for ${email} (${name || "User"}):`);
   console.log(`👉 OTP CODE: ${otp}`);
   console.log(`======================================================\n`);
 
-  if (!apiKey) {
-    console.warn("⚠️ [Resend] RESEND_API_KEY is not set in environment variables (.env).");
+  if (!user || !pass) {
+    console.warn("⚠️ [Email] EMAIL_USER or EMAIL_PASS not set in environment variables (.env).");
     console.warn("ℹ️ The OTP code above was logged to server terminal for testing.");
-    console.warn("👉 To deliver real emails, get your free API key at: https://resend.com\n");
+    console.warn("👉 To deliver real emails, set EMAIL_USER (your Gmail) and EMAIL_PASS (Google App Password from https://myaccount.google.com/apppasswords)\n");
     return {
       sent: false,
       simulated: true,
       otp,
-      message: "RESEND_API_KEY not configured yet; OTP logged to server terminal."
+      message: "EMAIL_USER / EMAIL_PASS not configured yet; OTP logged to server terminal."
     };
   }
 
@@ -64,7 +96,7 @@ async function sendOtpEmail({ email, name, otp, type = "signup" }) {
         <p>If you did not request this verification code, please ignore this email.</p>
         
         <div class="footer">
-          &copy; ${new Date().getFullYear()} QuickChat Messenger &bull; Powered by Resend
+          &copy; ${new Date().getFullYear()} QuickChat Messenger. All rights reserved.
         </div>
       </div>
     </body>
@@ -74,39 +106,19 @@ async function sendOtpEmail({ email, name, otp, type = "signup" }) {
   const textContent = `Hello ${name || "there"},\n\nYour QuickChat verification code is: ${otp}\n\nThis code is valid for 10 minutes. If you did not request this, please ignore this email.`;
 
   try {
-    const payload = {
-      from: fromEmail,
-      to: [email],
+    const transporter = createTransporter();
+    const info = await transporter.sendMail({
+      from: `"QuickChat" <${user}>`,
+      to: email,
       subject,
-      html: htmlContent,
-      text: textContent
-    };
-
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(payload)
+      text: textContent,
+      html: htmlContent
     });
 
-    const resData = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      console.error(`❌ [Resend] API returned error ${response.status}:`, resData);
-      return {
-        sent: false,
-        simulated: true,
-        otp,
-        error: resData.message || `Resend error status ${response.status}`
-      };
-    }
-
-    console.log(`✅ [Resend] Verification email with OTP successfully sent to ${email} (ID: ${resData.id || "ok"})`);
-    return { sent: true, id: resData.id };
+    console.log(`✅ [Gmail SMTP] Verification email with OTP successfully sent to ${email} (MessageId: ${info.messageId})`);
+    return { sent: true, messageId: info.messageId };
   } catch (err) {
-    console.error("❌ [Resend] Network error while sending OTP email:", err.message);
+    console.error("❌ [Gmail SMTP] Error while sending OTP email:", err.message);
     return {
       sent: false,
       simulated: true,

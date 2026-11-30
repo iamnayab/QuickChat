@@ -96,7 +96,7 @@ export class AuthComponent implements OnInit {
   }
 
   /**
-   * Handle Sign Up (Send OTP via Resend)
+   * Handle Sign Up (Send OTP via Gmail)
    */
   async onSignUpSubmit(): Promise<void> {
     const name = this.signUpName.trim();

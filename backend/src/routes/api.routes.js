@@ -1,7 +1,7 @@
 /**
  * API Routes Module
  * 
- * Multi-user Email & Password Authentication with Resend Email OTP Verification,
+ * Multi-user Email & Password Authentication with Gmail SMTP OTP Verification,
  * User Search by Email, and 1-on-1 Direct Chat REST Endpoints.
  */
 
@@ -102,7 +102,7 @@ router.post("/auth/send-signup-otp", async (req, res) => {
 
     await saveOtp(cleanEmail, otp, expiresAt, tempData);
 
-    // Send OTP using Resend (resend.com)
+    // Send OTP using Gmail SMTP (Nodemailer)
     await sendOtpEmail({
       email: cleanEmail,
       name: tempData.name,
@@ -556,7 +556,7 @@ router.get("/status", (req, res) => {
     status: "ok",
     appName: "QuickChat Multi-User",
     database: dbStatus.usePostgres ? "PostgreSQL" : "Local JSON",
-    emailService: "Resend",
+    emailService: "Gmail SMTP",
     timestamp: Date.now()
   });
 });

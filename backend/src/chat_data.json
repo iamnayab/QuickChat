@@ -48,7 +48,7 @@
       "avatar": null,
       "isVerified": true,
       "createdAt": 1795708966450,
-      "lastSeen": 1795792220081
+      "lastSeen": 1796046017358
     },
     {
       "id": "usr-1795709031312-52820j",
@@ -259,6 +259,26 @@
       "isVerified": true,
       "createdAt": 1795876639131,
       "lastSeen": 1795876639190
+    },
+    {
+      "id": "usr-1796048390612-wtnopr",
+      "email": "alice_updated_1796048391085@example.com",
+      "passwordHash": "e8d1cdcb2b5bba647268ec399260c6b8:93a475a92286b345e6785a830f5cf846d428c25956812ee1d9995d7870677541ed2172d685376ed5f4d51efd233c2d0ddf6182080fd75bdaa4631eeae0513430",
+      "name": "Alice Wonderland",
+      "avatar": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAEeAF5JzE7vQAAAABJRU5ErkJggg==",
+      "isVerified": true,
+      "createdAt": 1796048390612,
+      "lastSeen": 1796048390871
+    },
+    {
+      "id": "usr-1796048390756-zc0zsj",
+      "email": "user2_1796048390527@example.com",
+      "passwordHash": "7bf56c184ff3fc3fd4dadc9f6ec758df:a76fdcdbe0bbd5122b15dacb866ce04af6b6f2301d60c545e32e2d14c5edaff08c5d5ce355165841fedeef8604e95a347d00f95696ae00d96e7e7f34934b135d",
+      "name": "Bob",
+      "avatar": null,
+      "isVerified": true,
+      "createdAt": 1796048390756,
+      "lastSeen": 1796048390888
     }
   ],
   "otps": {
@@ -266,6 +286,11 @@
       "otp": "477543",
       "expiresAt": 1795724294632,
       "tempData": "{\"name\":\"fbrn\",\"passwordHash\":\"bca703c299ff1061337388e25bfcd110:f50f177d7456eb1e15315111491e746b9a15a3f2a2ecc1eabc6ec50eced693c8c40b9cf2a5f672e6ddd35ad0a5f482426682ef18a7707621b68d478288077ec7\"}"
+    },
+    "nayabkhan022202@gmail.com": {
+      "otp": "738970",
+      "expiresAt": 1796046611314,
+      "tempData": "{\"name\":\"Nayab Khan\",\"passwordHash\":\"3d7d3d27060c7102d6f83cc58ed9d1e8:697e83714ccde66afb0a7e3a7a0c8d16bd5354b32eb10894976cb4d9894b889bc9cef7e7f38c35a38ce9d3df88a77881af242b4872a20164691b188a52726646\"}"
     }
   },
   "messages": [
@@ -400,6 +425,11 @@
       "soundEnabled": false,
       "notificationsEnabled": false,
       "updatedAt": 1795876639215
+    },
+    "usr-1796048390612-wtnopr": {
+      "soundEnabled": false,
+      "notificationsEnabled": false,
+      "updatedAt": 1796048390967
     }
   }
 }

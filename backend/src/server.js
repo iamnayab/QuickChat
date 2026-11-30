@@ -87,7 +87,7 @@ if (require.main === module) {
     server.listen(PORT, () => {
       console.log(`\n======================================================`);
       console.log(`🚀 QuickChat Multi-User Real-Time Backend on http://localhost:${PORT}`);
-      console.log(`🔒 Email & Password Auth + Resend Email OTP Verification`);
+      console.log(`🔒 Email & Password Auth + Gmail SMTP OTP Verification`);
       console.log(`🔍 User Search by Email & 1-on-1 Real-Time Conversations`);
       console.log(`💾 PostgreSQL & Local JSON fallback ready`);
       console.log(`======================================================\n`);

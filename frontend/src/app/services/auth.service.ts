@@ -50,7 +50,7 @@ export class AuthService {
   }
 
   /**
-   * Step 1: Send 6-Digit OTP via Resend to verify email
+   * Step 1: Send 6-Digit OTP via Gmail SMTP to verify email
    */
   async sendSignupOtp(email: string, password: string, name?: string): Promise<AuthResponse> {
     const res = await firstValueFrom(
