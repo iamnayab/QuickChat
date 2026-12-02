@@ -1,8 +1,12 @@
 /**
- * Email Service using Nodemailer & Gmail SMTP
- * 
- * Sends 6-digit OTP verification codes directly to any user email.
- * Requires Google App Password: https://myaccount.google.com/apppasswords
+ * Email Service for 6-Digit OTP Delivery
+ *
+ * Supports two methods:
+ * 1. HTTPS Email Webhook (`EMAIL_WEBHOOK_URL`) — Recommended for Render Free Tier!
+ *    Render's free tier blocks outbound SMTP ports (25, 465, 587), so HTTPS (port 443)
+ *    via a Google Apps Script Web App sends emails from your Gmail reliably & free.
+ * 2. Direct Gmail SMTP via Nodemailer (`EMAIL_USER` + `EMAIL_PASS`) — Works locally
+ *    and on paid hosting / VPS where ports 465/587 are open.
  */
 
 const nodemailer = require("nodemailer");
@@ -15,55 +19,41 @@ function createTransporter() {
     return null;
   }
 
-  // Support Gmail service or custom SMTP host/port
+  const commonOptions = {
+    auth: {
+      user: user.trim(),
+      pass: pass.trim().replace(/\s+/g, "") // removes spaces if pasted as "abcd efgh ijkl mnop"
+    },
+    family: 4, // Force IPv4 to avoid broken IPv6 hangs
+    connectionTimeout: 10000, // Fail fast in 10s instead of hanging 2 minutes
+    greetingTimeout: 10000,
+    socketTimeout: 15000
+  };
+
   if (process.env.SMTP_HOST) {
     return nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port: Number(process.env.SMTP_PORT) || 587,
       secure: process.env.SMTP_SECURE === "true",
-      auth: {
-        user: user.trim(),
-        pass: pass.trim().replace(/\s+/g, "")
-      }
+      ...commonOptions
     });
   }
 
   return nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: user.trim(),
-      pass: pass.trim().replace(/\s+/g, "") // removes spaces if user pasted "abcd efgh ijkl mnop"
-    }
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    ...commonOptions
   });
 }
 
-async function sendOtpEmail({ email, name, otp, type = "signup" }) {
-  const user = process.env.EMAIL_USER;
-  const pass = process.env.EMAIL_PASS;
-
-  console.log(`\n======================================================`);
-  console.log(`📧 [Gmail SMTP] Verification code for ${email} (${name || "User"}):`);
-  console.log(`👉 OTP CODE: ${otp}`);
-  console.log(`======================================================\n`);
-
-  if (!user || !pass) {
-    console.warn("⚠️ [Email] EMAIL_USER or EMAIL_PASS not set in environment variables (.env).");
-    console.warn("ℹ️ The OTP code above was logged to server terminal for testing.");
-    console.warn("👉 To deliver real emails, set EMAIL_USER (your Gmail) and EMAIL_PASS (Google App Password from https://myaccount.google.com/apppasswords)\n");
-    return {
-      sent: false,
-      simulated: true,
-      otp,
-      message: "EMAIL_USER / EMAIL_PASS not configured yet; OTP logged to server terminal."
-    };
-  }
-
+function buildEmailTemplates({ email, name, otp, type = "signup" }) {
   const isReset = type === "reset";
-  const subject = isReset 
-    ? `QuickChat - Password Reset Code: ${otp}` 
+  const subject = isReset
+    ? `QuickChat - Password Reset Code: ${otp}`
     : `QuickChat - Email Verification Code: ${otp}`;
 
-  const htmlContent = `
+  const html = `
     <!DOCTYPE html>
     <html>
     <head>
@@ -103,27 +93,121 @@ async function sendOtpEmail({ email, name, otp, type = "signup" }) {
     </html>
   `;
 
-  const textContent = `Hello ${name || "there"},\n\nYour QuickChat verification code is: ${otp}\n\nThis code is valid for 10 minutes. If you did not request this, please ignore this email.`;
+  const text = `Hello ${name || "there"},\n\nYour QuickChat verification code is: ${otp}\n\nThis code is valid for 10 minutes. If you did not request this, please ignore this email.`;
+
+  return { subject, html, text };
+}
+
+async function sendViaWebhook({ webhookUrl, email, subject, html, text, otp, name }) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(webhookUrl.trim(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        to: email,
+        subject,
+        html,
+        text,
+        otp,
+        name: name || "there",
+        secret: process.env.EMAIL_WEBHOOK_SECRET || ""
+      }),
+      redirect: "follow",
+      signal: controller.signal
+    });
+
+    const rawText = await response.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {}
+
+    if (!response.ok || (parsed && parsed.ok === false)) {
+      const errDetail = parsed?.error || rawText.slice(0, 200) || `HTTP ${response.status}`;
+      console.error(`❌ [Email Webhook] Delivery failed for ${email}:`, errDetail);
+      return { sent: false, simulated: false, error: `Email webhook failed: ${errDetail}` };
+    }
+
+    console.log(`✅ [Email Webhook] Verification email with OTP sent to ${email}`);
+    return { sent: true, provider: "webhook" };
+  } catch (err) {
+    const msg = err.name === "AbortError" ? "Email webhook request timed out." : err.message;
+    console.error("❌ [Email Webhook] Error:", msg);
+    return { sent: false, simulated: false, error: msg };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function sendOtpEmail({ email, name, otp, type = "signup" }) {
+  const webhookUrl = process.env.EMAIL_WEBHOOK_URL;
+  const user = process.env.EMAIL_USER;
+  const pass = process.env.EMAIL_PASS;
+
+  console.log(`\n======================================================`);
+  console.log(`📧 [Email OTP] Verification code for ${email} (${name || "User"}):`);
+  console.log(`👉 OTP CODE: ${otp}`);
+  console.log(`======================================================\n`);
+
+  const { subject, html, text } = buildEmailTemplates({ email, name, otp, type });
+
+  // 1. Prefer HTTPS Email Webhook (works on Render Free Tier over port 443)
+  if (webhookUrl && webhookUrl.trim()) {
+    return await sendViaWebhook({ webhookUrl, email, subject, html, text, otp, name });
+  }
+
+  // 2. Fallback to Direct Gmail SMTP (works locally & on paid hosting where 465/587 are open)
+  if (!user || !pass) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("❌ [Email] No email provider configured in production (set EMAIL_WEBHOOK_URL or EMAIL_USER + EMAIL_PASS).");
+      return {
+        sent: false,
+        simulated: false,
+        error: "Email service is not configured on the server."
+      };
+    }
+
+    console.warn("⚠️ [Email] EMAIL_WEBHOOK_URL or EMAIL_USER/EMAIL_PASS not set in .env.");
+    console.warn("ℹ️ The OTP code above was logged to server terminal for local testing.\n");
+    return {
+      sent: false,
+      simulated: true,
+      otp,
+      message: "Email credentials not configured yet; OTP logged to server terminal."
+    };
+  }
 
   try {
     const transporter = createTransporter();
     const info = await transporter.sendMail({
-      from: `"QuickChat" <${user}>`,
+      from: `"QuickChat" <${user.trim()}>`,
       to: email,
       subject,
-      text: textContent,
-      html: htmlContent
+      text,
+      html
     });
 
     console.log(`✅ [Gmail SMTP] Verification email with OTP successfully sent to ${email} (MessageId: ${info.messageId})`);
     return { sent: true, messageId: info.messageId };
   } catch (err) {
-    console.error("❌ [Gmail SMTP] Error while sending OTP email:", err.message);
+    console.error(`❌ [Gmail SMTP] Error (${err.code || "ERR"}):`, err.message);
+
+    let friendlyError = `Failed to send verification email: ${err.message}`;
+    if (err.code === "ETIMEDOUT" || err.code === "ECONNECTION" || /timeout/i.test(err.message)) {
+      friendlyError =
+        "SMTP connection timed out. Render Free Tier blocks outgoing SMTP ports (465/587). Use EMAIL_WEBHOOK_URL (Google Apps Script HTTPS) or a paid Render instance.";
+    } else if (err.code === "EAUTH" || err.responseCode === 535) {
+      friendlyError =
+        "Gmail authentication failed. Please verify EMAIL_USER and your 16-digit Google App Password (EMAIL_PASS).";
+    }
+
     return {
       sent: false,
-      simulated: true,
-      otp,
-      error: err.message
+      simulated: false,
+      error: friendlyError
     };
   }
 }

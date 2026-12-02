@@ -102,13 +102,20 @@ router.post("/auth/send-signup-otp", async (req, res) => {
 
     await saveOtp(cleanEmail, otp, expiresAt, tempData);
 
-    // Send OTP using Gmail SMTP (Nodemailer)
-    await sendOtpEmail({
+    // Send OTP using Email Service
+    const emailResult = await sendOtpEmail({
       email: cleanEmail,
       name: tempData.name,
       otp,
       type: "signup"
     });
+
+    if (!emailResult.sent && !emailResult.simulated) {
+      return res.status(502).json({
+        ok: false,
+        error: emailResult.error || "Failed to send verification email. Please check server email settings."
+      });
+    }
 
     res.json({
       ok: true,
@@ -270,12 +277,19 @@ router.post("/auth/forgot-password-otp", async (req, res) => {
       name: user.name
     });
 
-    await sendOtpEmail({
+    const emailResult = await sendOtpEmail({
       email: cleanEmail,
       name: user.name,
       otp,
       type: "reset"
     });
+
+    if (!emailResult.sent && !emailResult.simulated) {
+      return res.status(502).json({
+        ok: false,
+        error: emailResult.error || "Failed to send password reset email. Please check server email settings."
+      });
+    }
 
     res.json({
       ok: true,
