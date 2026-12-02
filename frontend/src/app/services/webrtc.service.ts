@@ -1,16 +1,16 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject, Subscription } from 'rxjs';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { BehaviorSubject, Subscription, firstValueFrom } from 'rxjs';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActiveCall } from '../models/chat.models';
 import { SocketService } from './socket.service';
+import { AuthService } from './auth.service';
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' }
-  ]
-};
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.relay.metered.ca:80' }
+];
 
 @Injectable({
   providedIn: 'root'
@@ -25,18 +25,61 @@ export class WebRtcService {
   public remoteStream$ = new BehaviorSubject<MediaStream | null>(null);
 
   private callTimer: any = null;
+  private disconnectGraceTimer: any = null;
+  private pendingOffer: any = null;
+  private pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+  private cachedIceServers: RTCIceServer[] | null = null;
+  private cachedIceFetchedAt = 0;
+  private hasTurnConfigured = false;
   private subs = new Subscription();
 
   constructor(
     private socketService: SocketService,
+    private authService: AuthService,
+    private http: HttpClient,
     private snackBar: MatSnackBar
   ) {
     this.initSocketListeners();
   }
 
+  private resolveApiUrl(): string {
+    if (typeof window !== 'undefined' && window.location.port === '4200') {
+      return 'http://localhost:3000/api';
+    }
+    return '/api';
+  }
+
+  private async getRtcConfiguration(): Promise<RTCConfiguration> {
+    const now = Date.now();
+    // Refresh cached TURN credentials every 5 minutes
+    if (this.cachedIceServers && now - this.cachedIceFetchedAt < 5 * 60 * 1000) {
+      return { iceServers: this.cachedIceServers, iceCandidatePoolSize: 4 };
+    }
+
+    try {
+      const token = this.authService.token;
+      const headers = token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : undefined;
+      const res: any = await Promise.race([
+        firstValueFrom(this.http.get(`${this.resolveApiUrl()}/webrtc/ice-servers`, { headers })),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3500))
+      ]);
+
+      if (res?.ok && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+        this.cachedIceServers = res.iceServers;
+        this.cachedIceFetchedAt = now;
+        this.hasTurnConfigured = !!res.hasTurn;
+        return { iceServers: this.cachedIceServers!, iceCandidatePoolSize: 4 };
+      }
+    } catch (err) {
+      console.warn('⚠️ Could not fetch TURN servers, falling back to default STUN:', err);
+    }
+
+    return { iceServers: DEFAULT_ICE_SERVERS, iceCandidatePoolSize: 4 };
+  }
+
   showWarning(message: string): void {
     this.snackBar.open(message, 'Close', {
-      duration: 3000,
+      duration: 4500,
       verticalPosition: 'top',
       horizontalPosition: 'center',
       panelClass: ['warning-snackbar']
@@ -53,6 +96,9 @@ export class WebRtcService {
           return;
         }
 
+        this.pendingOffer = incoming.offer;
+        this.pendingRemoteCandidates = [];
+
         this.activeCall$.next({
           callId: `call-${Date.now()}`,
           partnerId: incoming.fromUserId,
@@ -63,9 +109,6 @@ export class WebRtcService {
           isMuted: false,
           isVideoEnabled: incoming.callType === 'video'
         });
-
-        // Store offer in memory for when user accepts
-        (this as any).pendingOffer = incoming.offer;
       })
     );
 
@@ -75,6 +118,7 @@ export class WebRtcService {
         if (!this.peerConnection) return;
         try {
           await this.peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+          await this.flushPendingCandidates();
           this.setConnectedState();
         } catch (err) {
           console.error('Error setting remote description:', err);
@@ -82,10 +126,14 @@ export class WebRtcService {
       })
     );
 
-    // 3. ICE Candidate
+    // 3. ICE Candidate (queued safely until peerConnection & remoteDescription exist!)
     this.subs.add(
       this.socketService.iceCandidate$.subscribe(async ({ candidate }) => {
-        if (!this.peerConnection || !candidate) return;
+        if (!candidate) return;
+        if (!this.peerConnection || !this.peerConnection.remoteDescription) {
+          this.pendingRemoteCandidates.push(candidate);
+          return;
+        }
         try {
           await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
         } catch (err) {
@@ -109,8 +157,22 @@ export class WebRtcService {
     );
   }
 
+  private async flushPendingCandidates(): Promise<void> {
+    if (!this.peerConnection || !this.peerConnection.remoteDescription) return;
+    while (this.pendingRemoteCandidates.length > 0) {
+      const candidate = this.pendingRemoteCandidates.shift();
+      if (!candidate) continue;
+      try {
+        await this.peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.warn('Error flushing queued ICE candidate:', err);
+      }
+    }
+  }
+
   async startCall(partnerId: string, partnerName: string, conversationId: string, isVideo: boolean): Promise<void> {
     const callId = `call-${Date.now()}`;
+    this.pendingRemoteCandidates = [];
 
     this.activeCall$.next({
       callId,
@@ -124,7 +186,16 @@ export class WebRtcService {
     });
 
     try {
-      await this.acquireUserMedia(isVideo);
+      const [_, rtcConfig] = await Promise.all([
+        this.acquireUserMedia(isVideo),
+        this.getRtcConfiguration()
+      ]);
+
+      // Abort if user cancelled while permissions/ICE config were loading
+      if (!this.activeCall$.value || this.activeCall$.value.callId !== callId) {
+        this.cleanupCall('ended');
+        return;
+      }
 
       if (this.localStream) {
         this.localStream.getAudioTracks().forEach((track) => {
@@ -132,7 +203,7 @@ export class WebRtcService {
         });
       }
 
-      this.createPeerConnection(partnerId);
+      this.createPeerConnection(partnerId, rtcConfig);
 
       if (this.localStream) {
         this.localStream.getTracks().forEach((track) => {
@@ -164,12 +235,21 @@ export class WebRtcService {
     const call = this.activeCall$.value;
     if (!call) return;
 
-    const offerToUse = incomingOffer || (this as any).pendingOffer;
+    const offerToUse = incomingOffer || this.pendingOffer;
     if (!offerToUse) return;
 
     try {
-      await this.acquireUserMedia(call.isVideo);
-      this.createPeerConnection(call.partnerId);
+      const [_, rtcConfig] = await Promise.all([
+        this.acquireUserMedia(call.isVideo),
+        this.getRtcConfiguration()
+      ]);
+
+      if (!this.activeCall$.value) {
+        this.cleanupCall('ended');
+        return;
+      }
+
+      this.createPeerConnection(call.partnerId, rtcConfig);
 
       if (this.localStream) {
         this.localStream.getTracks().forEach((track) => {
@@ -178,6 +258,7 @@ export class WebRtcService {
       }
 
       await this.peerConnection!.setRemoteDescription(new RTCSessionDescription(offerToUse));
+      await this.flushPendingCandidates();
 
       const answer = await this.peerConnection!.createAnswer({
         offerToReceiveAudio: true,
@@ -254,8 +335,8 @@ export class WebRtcService {
     this.localStream$.next(this.localStream);
   }
 
-  private createPeerConnection(partnerId: string): void {
-    this.peerConnection = new RTCPeerConnection(RTC_CONFIG);
+  private createPeerConnection(partnerId: string, rtcConfig: RTCConfiguration): void {
+    this.peerConnection = new RTCPeerConnection(rtcConfig);
     this.remoteStream = new MediaStream();
     this.remoteStream$.next(this.remoteStream);
 
@@ -281,7 +362,33 @@ export class WebRtcService {
     };
 
     this.peerConnection.onconnectionstatechange = () => {
-      if (this.peerConnection?.connectionState === 'disconnected' || this.peerConnection?.connectionState === 'failed') {
+      const state = this.peerConnection?.connectionState;
+      if (state === 'connected') {
+        if (this.disconnectGraceTimer) {
+          clearTimeout(this.disconnectGraceTimer);
+          this.disconnectGraceTimer = null;
+        }
+        return;
+      }
+
+      if (state === 'disconnected') {
+        // Give transient network switches / TURN negotiation 6s before closing
+        if (!this.disconnectGraceTimer) {
+          this.disconnectGraceTimer = setTimeout(() => {
+            if (this.peerConnection?.connectionState === 'disconnected') {
+              this.cleanupCall('ended');
+            }
+          }, 6000);
+        }
+        return;
+      }
+
+      if (state === 'failed') {
+        if (!this.hasTurnConfigured) {
+          this.showWarning('Call failed across different networks. Add Metered TURN keys in server environment variables.');
+        } else {
+          this.showWarning('Call connection failed due to strict network firewall.');
+        }
         this.cleanupCall('ended');
       }
     };
@@ -314,6 +421,13 @@ export class WebRtcService {
       clearInterval(this.callTimer);
       this.callTimer = null;
     }
+    if (this.disconnectGraceTimer) {
+      clearTimeout(this.disconnectGraceTimer);
+      this.disconnectGraceTimer = null;
+    }
+
+    this.pendingOffer = null;
+    this.pendingRemoteCandidates = [];
 
     if (this.localStream) {
       this.localStream.getTracks().forEach((track) => {
@@ -327,6 +441,7 @@ export class WebRtcService {
     if (this.peerConnection) {
       this.peerConnection.ontrack = null;
       this.peerConnection.onicecandidate = null;
+      this.peerConnection.onconnectionstatechange = null;
       this.peerConnection.close();
       this.peerConnection = null;
     }

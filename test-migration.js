@@ -245,6 +245,13 @@ async function runTests() {
   }, updatePassRes.data.token || reLoginRes.data.token);
   console.log(`✅ 16. /api/users/email response:`, updateEmailRes.data.message, updateEmailRes.data.user.email);
 
+  // 17. Test WebRTC ICE Servers Endpoint
+  const iceRes = await get("/api/webrtc/ice-servers", updateEmailRes.data.token || reLoginRes.data.token);
+  if (iceRes.status !== 200 || !Array.isArray(iceRes.data.iceServers)) {
+    throw new Error("ICE servers endpoint failed: " + JSON.stringify(iceRes));
+  }
+  console.log(`✅ 17. /api/webrtc/ice-servers returned ${iceRes.data.iceServers.length} ICE server(s).`);
+
   socket1.disconnect();
   socket2.disconnect();
   server.close();

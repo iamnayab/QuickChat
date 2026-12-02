@@ -561,7 +561,67 @@ router.get("/conversations/:id/messages", requireAuth, async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// 4. System Status
+// 4. WebRTC ICE Servers (STUN + Dynamic TURN Relay)
+// -------------------------------------------------------------
+
+/**
+ * GET /api/webrtc/ice-servers
+ * Provides STUN and TURN relay servers so audio/video calls work across different networks (Wi-Fi <-> 4G/5G).
+ */
+router.get("/webrtc/ice-servers", requireAuth, async (req, res) => {
+  const iceServers = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun.relay.metered.ca:80" }
+  ];
+  let hasTurn = false;
+
+  // 1. Dynamic TURN credentials from Metered.ca (https://www.metered.ca/tools/openrelay/)
+  const meteredApp = (process.env.METERED_APP_NAME || "").trim();
+  const meteredKey = (process.env.METERED_API_KEY || "").trim();
+  if (meteredApp && meteredKey) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const url = `https://${meteredApp}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`;
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+
+      if (response.ok) {
+        const list = await response.json();
+        if (Array.isArray(list) && list.length > 0) {
+          iceServers.push(...list);
+          hasTurn = list.some((s) => {
+            const u = Array.isArray(s.urls) ? s.urls.join(",") : String(s.urls || "");
+            return u.includes("turn:") || u.includes("turns:");
+          });
+        }
+      } else {
+        console.warn(`⚠️ [WebRTC] Metered TURN API returned status ${response.status}`);
+      }
+    } catch (err) {
+      console.warn("⚠️ [WebRTC] Failed fetching Metered TURN credentials:", err.message);
+    }
+  }
+
+  // 2. Optional Static / Custom TURN Server (Coturn, Xirsys, Twilio, etc.)
+  const customTurnUrls = (process.env.TURN_URLS || "").trim();
+  if (customTurnUrls) {
+    const urls = customTurnUrls.split(",").map((u) => u.trim()).filter(Boolean);
+    if (urls.length > 0) {
+      const turnEntry = { urls };
+      if (process.env.TURN_USERNAME) turnEntry.username = process.env.TURN_USERNAME.trim();
+      if (process.env.TURN_CREDENTIAL) turnEntry.credential = process.env.TURN_CREDENTIAL.trim();
+      iceServers.push(turnEntry);
+      hasTurn = true;
+    }
+  }
+
+  res.json({ ok: true, hasTurn, iceServers });
+});
+
+// -------------------------------------------------------------
+// 5. System Status
 // -------------------------------------------------------------
 
 router.get("/status", (req, res) => {
