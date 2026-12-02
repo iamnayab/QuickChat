@@ -47,53 +47,46 @@ function createTransporter() {
   });
 }
 
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function buildEmailTemplates({ email, name, otp, type = "signup" }) {
   const isReset = type === "reset";
+  const safeName = escapeHtml(name || "there");
   const subject = isReset
-    ? `QuickChat - Password Reset Code: ${otp}`
-    : `QuickChat - Email Verification Code: ${otp}`;
+    ? "QuickChat password reset code"
+    : "QuickChat verification code";
 
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <title>${subject}</title>
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b1220; color: #e2e8f0; margin: 0; padding: 24px; }
-        .container { max-width: 520px; margin: 0 auto; background: #111c2e; border: 1px solid #1e293b; border-radius: 16px; padding: 32px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-        .logo { font-size: 22px; font-weight: 800; color: #60a5fa; margin-bottom: 20px; }
-        .logo span { background: #2563eb; color: #fff; padding: 3px 8px; border-radius: 6px; font-size: 13px; margin-left: 8px; }
-        h1 { font-size: 20px; color: #f8fafc; margin-top: 0; margin-bottom: 12px; }
-        p { font-size: 14px; line-height: 1.6; color: #94a3b8; margin: 0 0 16px; }
-        .otp-box { background: #0f172a; border: 1px dashed #3b82f6; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0; }
-        .otp-code { font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #38bdf8; }
-        .expiry { font-size: 12px; color: #64748b; margin-top: 8px; }
-        .footer { font-size: 11px; color: #475569; border-top: 1px solid #1e293b; padding-top: 18px; margin-top: 24px; text-align: center; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="logo">💬 QuickChat <span>Verification</span></div>
-        <h1>Hello ${name || "there"},</h1>
-        <p>${isReset ? "You requested to reset your password on QuickChat." : "Thank you for joining QuickChat. Please verify your email address to complete your registration."}</p>
-        
-        <div class="otp-box">
-          <div class="otp-code">${otp}</div>
-          <div class="expiry">⏱️ Valid for 10 minutes. Do not share this code with anyone.</div>
-        </div>
+  const actionLine = isReset
+    ? "Use the code below to reset your QuickChat password:"
+    : "Use the code below to verify your email address for QuickChat:";
 
-        <p>If you did not request this verification code, please ignore this email.</p>
-        
-        <div class="footer">
-          &copy; ${new Date().getFullYear()} QuickChat Messenger. All rights reserved.
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${subject}</title>
+</head>
+<body style="margin:0;padding:24px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px 24px;">
+    <div style="font-size:18px;font-weight:700;color:#0f172a;margin-bottom:16px;">QuickChat</div>
+    <p style="font-size:15px;line-height:1.5;margin:0 0 12px;color:#334155;">Hi ${safeName},</p>
+    <p style="font-size:15px;line-height:1.5;margin:0 0 20px;color:#334155;">${actionLine}</p>
+    <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:16px;text-align:center;margin:0 0 20px;">
+      <span style="font-family:'Courier New',Courier,monospace;font-size:30px;font-weight:700;letter-spacing:6px;color:#0f172a;">${otp}</span>
+    </div>
+    <p style="font-size:13px;line-height:1.5;margin:0 0 8px;color:#64748b;">This code expires in 10 minutes.</p>
+    <p style="font-size:13px;line-height:1.5;margin:0;color:#64748b;">If you did not request this email, you can safely ignore it.</p>
+  </div>
+</body>
+</html>`;
 
-  const text = `Hello ${name || "there"},\n\nYour QuickChat verification code is: ${otp}\n\nThis code is valid for 10 minutes. If you did not request this, please ignore this email.`;
+  const text = `Hi ${name || "there"},\n\n${actionLine}\n\n${otp}\n\nThis code expires in 10 minutes.\nIf you did not request this email, you can safely ignore it.`;
 
   return { subject, html, text };
 }
