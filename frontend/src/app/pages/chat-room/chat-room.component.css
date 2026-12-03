@@ -1004,6 +1004,8 @@
 
 /* Composer Container */
 .composer-container {
+  display: block;
+  width: 100%;
   flex-shrink: 0;
   background: rgba(15, 23, 42, 0.95);
   border-top: 1px solid var(--line, #26364c);
@@ -1039,6 +1041,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 0;
+  border-top: none;
+  width: 100%;
+  min-width: 0;
 }
 
 .btn-attach {
@@ -1184,6 +1190,8 @@
   }
 
   .composer-container {
+    display: block !important;
+    width: 100% !important;
     flex-shrink: 0 !important;
     padding: 8px 10px !important;
     padding-bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important;

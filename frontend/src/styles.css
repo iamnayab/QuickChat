@@ -935,10 +935,6 @@ footer {
     margin: 0 !important;
   }
 
-  .stage-chat footer {
-    display: none !important;
-  }
-
   .shell.stage-chat {
     width: 100% !important;
     max-width: 100% !important;
